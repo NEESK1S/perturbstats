@@ -214,7 +214,7 @@
     "verify": [
       "Image test produces a PNG; a test checks one row per metric"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "DOC-01",

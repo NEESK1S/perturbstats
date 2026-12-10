@@ -380,3 +380,24 @@ a result with `.table`, `.skipped`, `.settings`, `.to_markdown()` and `.plot()`.
   `p_adjusted`, `verdict`, `noise`, `noise_basis`, `excess`, `excess_low`, `noise_label`,
   `noise_reason` (empty when a label was produced), `n_ceiling`, `n_groups` (empty when not
   grouped).
+
+## 9. Reading the forest plot
+
+`result.plot()` (and `forest.png` from the command line) draws one row per compared metric, in
+table order, each on its own x scale because the metrics' units differ.
+
+- **Point and line:** the gap (positive = A better) and its range at the chosen level. The
+  legend names the level, for example "95% range".
+- **Dashed line at 0:** no difference. A range that crosses it is not a clear win.
+- **Gray band from -noise to +noise:** the data noise `N` of section 5. A gap whose range lies
+  inside the band is no larger than the disagreement between two halves of the real data. The
+  x scale always includes the whole band, so a gap far inside the noise looks small. There is no
+  band when the noise is "not available" or 0. The band is the estimated noise only. The label
+  at the right also counts how uncertain that estimate is (section 5 resamples the gap and the
+  noise together), so a range that sits just outside the band can still be labelled
+  "within data noise" when the ceiling scores vary a lot from one perturbation to the next.
+- **Marker:** "A better" is a filled blue circle, "B better" a filled orange square, "no clear
+  difference" a hollow gray circle. Shape and fill differ, not only colour, so the plot also
+  reads in grayscale.
+- **Text at the right:** the verdict, and below it the noise label ("beyond data noise",
+  "within data noise", or that the noise is not available).

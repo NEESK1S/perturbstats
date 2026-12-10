@@ -215,7 +215,8 @@ def build_parser() -> _TopLevelParser:
     sub.add_argument(
         "--title",
         metavar="TEXT",
-        help="Title above the forest plot (default: no title).",
+        help="Title above the forest plot (default: 'Model A vs model B: gap per metric'; "
+        "give an empty string for no title).",
     )
     sub.add_argument(
         "--dpi",

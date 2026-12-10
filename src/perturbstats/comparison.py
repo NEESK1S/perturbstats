@@ -171,17 +171,25 @@ class ComparisonResult:
         return _markdown(self)
 
     def plot(
-        self, *, width: float = 7.0, row_height: float = 0.55, title: str | None = None
+        self, *, width: float = 9.0, row_height: float = 0.55, title: str | None = None
     ) -> Figure:
         """Return a forest plot: one small axis per compared metric, gap with its range.
 
-        Each metric has its own x scale (their units differ); a dashed line marks 0. See
-        :func:`perturbstats.plotting.forest_plot` for the parameters. The figure is not
+        Each metric has its own x scale (their units differ); a dashed line marks 0, a gray
+        band the data noise (when known), and the marker shows the verdict. The legend names
+        the range by ``settings.level``. See :func:`perturbstats.plotting.forest_plot` for the
+        parameters (``title=None`` gives the default title, ``""`` none). The figure is not
         registered with pyplot; save it with ``figure.savefig(path)``.
         """
         from perturbstats.plotting import forest_plot
 
-        return forest_plot(self.table, width=width, row_height=row_height, title=title)
+        return forest_plot(
+            self.table,
+            width=width,
+            row_height=row_height,
+            title=title,
+            level=self.settings.level,
+        )
 
 
 def compare(
