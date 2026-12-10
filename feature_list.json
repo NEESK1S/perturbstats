@@ -141,7 +141,7 @@
       "Implementation matches the worked example in docs/methods.md exactly",
       "Simulation: a gap smaller than the planted noise is labelled 'within data noise' in at least 95% of runs"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "VAL-01",
