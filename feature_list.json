@@ -82,7 +82,7 @@
       "Unit test with a toy group column",
       "Rows with no group raise a clear error when grouping is requested"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-01",

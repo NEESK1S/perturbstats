@@ -8,6 +8,10 @@ position, and a metric that errored in cell-eval is silently missing as a column
 cell-eval's real-versus-real ``ceiling_results.csv`` has exactly the same layout; it holds the raw
 half-versus-half score of each perturbation (no Spearman-Brown correction, see section 9 of the
 schema document) and is read with :func:`read_ceiling`.
+
+cell-eval's files have no group column. For grouped resampling (e.g. by donor) the group label of
+each perturbation comes either from an extra text column of the score tables (``group_col``) or
+from a separate perturbation-to-group mapping (``groups``); see :func:`read_pair`.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from __future__ import annotations
 import math
 import os
 import warnings
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Union
@@ -39,6 +44,9 @@ PERTURBATION_COLUMN = "perturbation"
 
 ScoreSource = Union[str, "os.PathLike[str]", pd.DataFrame]
 """A path to a cell-eval per-perturbation CSV, or the same table already loaded as a DataFrame."""
+
+_GroupLabels = dict[str, str | None]
+"""Perturbation id -> group label (stripped text), None where the row has no group."""
 
 _MAX_NAMED = 5
 
@@ -69,18 +77,23 @@ class PairedScores:
         Scores of model A. May contain NaN (a missing score).
     b : numpy.ndarray of float64, shape (n_perturbations, n_metrics)
         Scores of model B, aligned with ``a``.
+    groups : tuple of str, optional
+        Group label (e.g. donor) of each perturbation, in the order of ``perturbations``, for
+        grouped resampling; None (the default) when no grouping was requested. Every label is a
+        non-empty string.
 
     Notes
     -----
     The arrays are copied on construction and made read-only, so a ``PairedScores`` cannot be
-    changed after it is built. Two instances compare equal when their ids, metric names and
-    arrays are equal (NaN equal to NaN).
+    changed after it is built. Two instances compare equal when their ids, metric names, arrays
+    (NaN equal to NaN) and groups are equal.
     """
 
     perturbations: tuple[str, ...]
     metrics: tuple[str, ...]
     a: npt.NDArray[np.float64]
     b: npt.NDArray[np.float64]
+    groups: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         perturbations = _validated_names(self.perturbations, "perturbation")
@@ -90,6 +103,8 @@ class PairedScores:
         object.__setattr__(self, "metrics", metrics)
         object.__setattr__(self, "a", _frozen_array(self.a, "a", expected))
         object.__setattr__(self, "b", _frozen_array(self.b, "b", expected))
+        if self.groups is not None:
+            object.__setattr__(self, "groups", _validated_groups(self.groups, len(perturbations)))
 
     @property
     def n_perturbations(self) -> int:
@@ -101,6 +116,11 @@ class PairedScores:
         """Number of metrics (columns)."""
         return len(self.metrics)
 
+    @property
+    def n_groups(self) -> int | None:
+        """Number of distinct group labels, or None when no grouping was requested."""
+        return None if self.groups is None else len(set(self.groups))
+
     def to_frame(self) -> pd.DataFrame:
         """Return the scores as a long, tidy table.
 
@@ -108,18 +128,18 @@ class PairedScores:
         -------
         pandas.DataFrame
             One row per (perturbation, metric) pair, perturbation-major, with columns
-            ``perturbation``, ``metric``, ``a`` and ``b``.
+            ``perturbation``, ``metric``, ``a`` and ``b``; when groups are present, a ``group``
+            column follows ``perturbation``.
         """
-        tidy: pd.DataFrame = pd.DataFrame(
-            {
-                "perturbation": np.repeat(
-                    np.array(self.perturbations, dtype=object), self.n_metrics
-                ),
-                "metric": np.tile(np.array(self.metrics, dtype=object), self.n_perturbations),
-                "a": self.a.ravel(),
-                "b": self.b.ravel(),
-            }
-        )
+        columns: dict[str, npt.NDArray[np.generic]] = {
+            "perturbation": np.repeat(np.array(self.perturbations, dtype=object), self.n_metrics)
+        }
+        if self.groups is not None:
+            columns["group"] = np.repeat(np.array(self.groups, dtype=object), self.n_metrics)
+        columns["metric"] = np.tile(np.array(self.metrics, dtype=object), self.n_perturbations)
+        columns["a"] = self.a.ravel()
+        columns["b"] = self.b.ravel()
+        tidy: pd.DataFrame = pd.DataFrame(columns)
         return tidy
 
     def __eq__(self, other: object) -> bool:
@@ -130,6 +150,7 @@ class PairedScores:
             and self.metrics == other.metrics
             and bool(np.array_equal(self.a, other.a, equal_nan=True))
             and bool(np.array_equal(self.b, other.b, equal_nan=True))
+            and self.groups == other.groups
         )
 
     __hash__ = None  # type: ignore[assignment]
@@ -214,7 +235,7 @@ class CeilingScores:
     __hash__ = None  # type: ignore[assignment]
 
 
-def read_scores(source: ScoreSource) -> pd.DataFrame:
+def read_scores(source: ScoreSource, *, group_col: str | None = None) -> pd.DataFrame:
     """Read one cell-eval per-perturbation score table (``results.csv``).
 
     Parameters
@@ -223,6 +244,9 @@ def read_scores(source: ScoreSource) -> pd.DataFrame:
         Path to the CSV file, or the wide table already loaded (it is copied, never modified).
         A DataFrame may hold the ids in a ``perturbation`` column or in an index of that name
         (as returned by this function).
+    group_col : str, optional
+        Name of a group column (e.g. ``donor``) that the table carries besides the metrics. It
+        must exist and is left out of the returned table; its values are not checked.
 
     Returns
     -------
@@ -236,31 +260,64 @@ def read_scores(source: ScoreSource) -> pd.DataFrame:
     SchemaError
         If the table has no ``perturbation`` column, a missing or duplicated perturbation id, a
         duplicated column name, no metric columns, no rows, a metric column that is not numeric,
-        or an infinite value. The message names the file and the columns found.
+        or an infinite value. The message names the file and the columns found. Also if
+        ``group_col`` is given and the table has no such column.
+    ValueError
+        If ``group_col`` is ``"perturbation"``.
     """
-    return _read_scores(source, _describe(source))
+    _check_group_col(group_col)
+    label = _describe(source)
+    scores, labels = _read_scores(source, label, group_col)
+    if group_col is not None and labels is None:
+        raise SchemaError(_no_group_column(label, group_col, source))
+    return scores
 
 
-def read_pair(a: ScoreSource, b: ScoreSource) -> PairedScores:
+def read_pair(
+    a: ScoreSource,
+    b: ScoreSource,
+    *,
+    group_col: str | None = None,
+    groups: ScoreSource | Mapping[str, str] | None = None,
+) -> PairedScores:
     """Read two models' per-perturbation score tables and pair them by perturbation and metric.
 
     Parameters
     ----------
     a, b : str, os.PathLike or pandas.DataFrame
         Score tables of model A and model B, each as accepted by :func:`read_scores`.
+    group_col : str, optional
+        Name of the group column (e.g. ``donor``). Without ``groups``, the score tables hold the
+        group label of each perturbation in this column; it must be in at least one of them,
+        and where it is in both, the labels of every paired perturbation must agree (a label
+        missing on one side is taken from the other). With ``groups``, it names the label
+        column of that table. Either way the column is never read as a metric.
+    groups : str, os.PathLike, pandas.DataFrame or Mapping of str to str, optional
+        A separate source of group labels: a mapping from perturbation id to label, or a CSV
+        path or DataFrame with a ``perturbation`` column and the label column (named by
+        ``group_col``, or else the table's only other column). When given, a ``group_col``
+        column of the score tables is dropped but its values are not used. Ids that are not
+        paired are ignored.
 
     Returns
     -------
     PairedScores
         Scores of the perturbations present in both tables, sorted by perturbation id so the
         result does not depend on the row order of the inputs. Metrics are in A's column order.
+        ``groups`` holds each paired perturbation's label (stripped text, numbers written as
+        text), or None if neither ``group_col`` nor ``groups`` was given.
 
     Raises
     ------
     SchemaError
         If either table is malformed (see :func:`read_scores`), if the two tables do not have
         the same set of metric columns (cell-eval omits a metric that errored), or if they share
-        no perturbation.
+        no perturbation. When grouping is requested: if the group column is in neither table,
+        if A and B give different labels to a paired perturbation, if the separate group table
+        is malformed (no ``perturbation`` column, duplicate ids, label column not found or not
+        unique), or if any paired perturbation has no group (missing, empty or blank label).
+    ValueError
+        If ``group_col`` is ``"perturbation"``.
 
     Warns
     -----
@@ -268,10 +325,11 @@ def read_pair(a: ScoreSource, b: ScoreSource) -> PairedScores:
         Once, if perturbations present in only one table were dropped; the message says how
         many from each side and how many remain.
     """
+    _check_group_col(group_col)
     label_a = f"model A ({_describe(a)})"
     label_b = f"model B ({_describe(b)})"
-    scores_a = _read_scores(a, label_a)
-    scores_b = _read_scores(b, label_b)
+    scores_a, labels_a = _read_scores(a, label_a, group_col)
+    scores_b, labels_b = _read_scores(b, label_b, group_col)
 
     metrics_a = list(scores_a.columns)
     metrics_b = list(scores_b.columns)
@@ -305,15 +363,28 @@ def read_pair(a: ScoreSource, b: ScoreSource) -> PairedScores:
             stacklevel=2,
         )
 
+    paired_groups: tuple[str, ...] | None = None
+    if groups is not None:
+        labels, origin = _read_group_source(groups, group_col)
+        paired_groups = _paired_groups(shared, labels, origin)
+    elif group_col is not None:
+        labels, origin = _labels_from_columns(
+            group_col, (label_a, labels_a, a), (label_b, labels_b, b), shared
+        )
+        paired_groups = _paired_groups(shared, labels, origin)
+
     return PairedScores(
         perturbations=tuple(shared),
         metrics=tuple(metrics_a),
         a=scores_a.loc[shared, metrics_a].to_numpy(dtype=np.float64),
         b=scores_b.loc[shared, metrics_a].to_numpy(dtype=np.float64),
+        groups=paired_groups,
     )
 
 
-def read_ceiling(source: ScoreSource, pair: PairedScores) -> CeilingScores:
+def read_ceiling(
+    source: ScoreSource, pair: PairedScores, *, group_col: str | None = None
+) -> CeilingScores:
     """Read cell-eval's real-versus-real ceiling and align it to a pair of models' scores.
 
     Parameters
@@ -325,6 +396,10 @@ def read_ceiling(source: ScoreSource, pair: PairedScores) -> CeilingScores:
     pair : PairedScores
         The paired model scores, e.g. from :func:`read_pair`. The ceiling is aligned to its
         perturbations (rows) and metrics (columns) by id and by name, never by position.
+    group_col : str, optional
+        Name of a group column (e.g. ``donor``) that the ceiling file may carry besides the
+        metrics. If present it is ignored (the ceiling never defines the groups); if absent,
+        that is fine.
 
     Returns
     -------
@@ -341,6 +416,8 @@ def read_ceiling(source: ScoreSource, pair: PairedScores) -> CeilingScores:
     SchemaError
         If the ceiling table is malformed (see :func:`read_scores`), or shares no perturbation
         or no metric with the pair (it is then almost certainly the wrong file).
+    ValueError
+        If ``group_col`` is ``"perturbation"``.
 
     Warns
     -----
@@ -349,8 +426,9 @@ def read_ceiling(source: ScoreSource, pair: PairedScores) -> CeilingScores:
         all, how many have a ceiling for only some perturbations, and how many paired
         perturbations have no ceiling row.
     """
+    _check_group_col(group_col)
     label = f"ceiling ({_describe(source)})"
-    scores = _read_scores(source, label)
+    scores, _ = _read_scores(source, label, group_col)
 
     ceiling_ids = set(scores.index)
     ceiling_metrics = set(scores.columns)
@@ -392,6 +470,19 @@ def _validated_names(names: tuple[str, ...], kind: str) -> tuple[str, ...]:
         raise TypeError(f"every {kind} name must be a str")
     if len(set(result)) != len(result):
         raise ValueError(f"{kind} names must be unique")
+    return result
+
+
+def _validated_groups(groups: tuple[str, ...], n_perturbations: int) -> tuple[str, ...]:
+    result = tuple(groups)
+    if len(result) != n_perturbations:
+        raise ValueError(
+            f"groups has {len(result)} labels, expected {n_perturbations} (one per perturbation)"
+        )
+    if not all(isinstance(label, str) for label in result):
+        raise TypeError("every group label must be a str")
+    if not all(label.strip() for label in result):
+        raise ValueError("every group label must be a non-empty str")
     return result
 
 
@@ -478,11 +569,14 @@ def _load_raw(source: ScoreSource, label: str) -> pd.DataFrame:
     return body
 
 
-def _read_scores(source: ScoreSource, label: str) -> pd.DataFrame:
-    raw = _load_raw(source, label)
-    columns = list(raw.columns)
-    found = f"columns found: {_first([str(c) for c in columns])} ({len(columns)} in total)"
+def _found(columns: Sequence[object]) -> str:
+    return f"columns found: {_first([str(c) for c in columns])} ({len(columns)} in total)"
 
+
+def _checked_columns(raw: pd.DataFrame, label: str, hint: str) -> list[str]:
+    """Return the column names after checking they are unique strings including the id column."""
+    columns = list(raw.columns)
+    found = _found(columns)
     if not all(isinstance(column, str) for column in columns):
         raise SchemaError(f"{label}: every column name must be a string; {found}")
     duplicated_columns = sorted({c for c in columns if columns.count(c) > 1})
@@ -491,11 +585,26 @@ def _read_scores(source: ScoreSource, label: str) -> pd.DataFrame:
             f"{label}: duplicate column name(s) {_first(duplicated_columns)}; {found}"
         )
     if PERTURBATION_COLUMN not in columns:
-        raise SchemaError(
-            f"{label}: no '{PERTURBATION_COLUMN}' column (cell-eval always writes it first); "
-            f"{found}"
-        )
-    metrics = [c for c in columns if c != PERTURBATION_COLUMN]
+        raise SchemaError(f"{label}: no '{PERTURBATION_COLUMN}' column{hint}; {found}")
+    return [str(c) for c in columns]
+
+
+def _read_scores(
+    source: ScoreSource, label: str, group_col: str | None = None
+) -> tuple[pd.DataFrame, _GroupLabels | None]:
+    """Read and check a score table.
+
+    Returns the metric table and, when ``group_col`` names a column of the table, the group
+    label of each row (that column is never a metric). The labels are None when ``group_col`` is
+    None or the table has no such column; the caller decides whether that is an error.
+    """
+    raw = _load_raw(source, label)
+    columns = _checked_columns(raw, label, " (cell-eval always writes it first)")
+    found = _found(list(raw.columns))
+    has_group = group_col is not None and group_col in columns
+    metrics = [
+        c for c in columns if c != PERTURBATION_COLUMN and not (has_group and c == group_col)
+    ]
     if not metrics:
         raise SchemaError(f"{label}: no metric columns besides '{PERTURBATION_COLUMN}'; {found}")
     if len(raw) == 0:
@@ -507,7 +616,113 @@ def _read_scores(source: ScoreSource, label: str) -> pd.DataFrame:
     scores: pd.DataFrame = pd.DataFrame(
         values, index=pd.Index(ids, name=PERTURBATION_COLUMN), columns=metrics
     )
-    return scores
+    labels: _GroupLabels | None = None
+    if has_group:
+        labels = dict(zip(ids, (_group_label(v) for v in raw[group_col].tolist()), strict=True))
+    return scores, labels
+
+
+def _check_group_col(group_col: str | None) -> None:
+    if group_col == PERTURBATION_COLUMN:
+        raise ValueError(
+            f"group_col cannot be '{PERTURBATION_COLUMN}': that column holds the perturbation ids"
+        )
+
+
+def _group_label(value: object) -> str | None:
+    """Return a group label as stripped text; None if missing, empty or only whitespace."""
+    if _is_missing(value):
+        return None
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        # A numeric DataFrame column that also holds NaN is float; 3.0 there was written as 3.
+        text = str(int(value))
+    else:
+        text = str(value).strip()
+    return text or None
+
+
+def _no_group_column(label: str, group_col: str, source: ScoreSource) -> str:
+    raw = _load_raw(source, label)
+    return f"{label}: no group column '{group_col}'; {_found(list(raw.columns))}"
+
+
+def _labels_from_columns(
+    group_col: str,
+    side_a: tuple[str, _GroupLabels | None, ScoreSource],
+    side_b: tuple[str, _GroupLabels | None, ScoreSource],
+    shared: list[str],
+) -> tuple[_GroupLabels, str]:
+    """Combine the group column of the two score tables; return the labels and their origin."""
+    label_a, labels_a, source_a = side_a
+    label_b, labels_b, source_b = side_b
+    if labels_a is None:
+        if labels_b is None:
+            raise SchemaError(
+                f"Group column '{group_col}' was requested but is in neither score table "
+                f"({_no_group_column(label_a, group_col, source_a)}; "
+                f"{_no_group_column(label_b, group_col, source_b)})."
+            )
+        return labels_b, f"column '{group_col}' of {label_b}"
+    if labels_b is None:
+        return labels_a, f"column '{group_col}' of {label_a}"
+
+    disagree = [
+        p
+        for p in shared
+        if labels_a[p] is not None and labels_b[p] is not None and labels_a[p] != labels_b[p]
+    ]
+    if disagree:
+        raise SchemaError(
+            f"{label_a} and {label_b} disagree on the group column '{group_col}' for "
+            f"{len(disagree)} of {len(shared)} paired perturbations ({_first(disagree)})."
+        )
+    combined: _GroupLabels = {p: labels_a[p] or labels_b[p] for p in shared}
+    return combined, f"column '{group_col}' of {label_a} and {label_b}"
+
+
+def _read_group_source(
+    groups: ScoreSource | Mapping[str, str], group_col: str | None
+) -> tuple[_GroupLabels, str]:
+    """Read a separate perturbation-to-group source; return the labels and their origin."""
+    if isinstance(groups, Mapping):
+        labels: _GroupLabels = {str(key): _group_label(value) for key, value in groups.items()}
+        return labels, "the group mapping"
+
+    label = f"group table ({_describe(groups)})"
+    raw = _load_raw(groups, label)
+    columns = _checked_columns(raw, label, "")
+    others = [c for c in columns if c != PERTURBATION_COLUMN]
+    found = _found(list(raw.columns))
+    if group_col is None:
+        if len(others) != 1:
+            raise SchemaError(
+                f"{label}: cannot tell which column holds the group label; pass group_col to "
+                f"name one of {_first(others)}; {found}"
+                if others
+                else f"{label}: no group column besides '{PERTURBATION_COLUMN}'; {found}"
+            )
+        column = others[0]
+    else:
+        if group_col not in columns:
+            raise SchemaError(f"{label}: no group column '{group_col}'; {found}")
+        column = group_col
+    ids = _perturbation_ids(raw[PERTURBATION_COLUMN], label)
+    labels = dict(zip(ids, (_group_label(v) for v in raw[column].tolist()), strict=True))
+    return labels, f"column '{column}' of {label}"
+
+
+def _paired_groups(shared: list[str], labels: _GroupLabels, origin: str) -> tuple[str, ...]:
+    """Return the label of every paired perturbation; SchemaError if any has none."""
+    paired = [labels.get(p) for p in shared]
+    without = [p for p, group in zip(shared, paired, strict=True) if group is None]
+    if without:
+        verb = "has" if len(without) == 1 else "have"
+        raise SchemaError(
+            f"Grouping was requested but {len(without)} of {len(shared)} paired perturbations "
+            f"{verb} no group in {origin} (missing, empty or blank label): {_first(without)} "
+            "(every paired perturbation needs a group label)."
+        )
+    return tuple(group for group in paired if group is not None)
 
 
 def _perturbation_ids(column: pd.Series, label: str) -> list[str]:
