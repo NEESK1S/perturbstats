@@ -121,7 +121,7 @@
       "Matches statsmodels' multipletests output on random inputs",
       "Verdict labels are 'A better', 'B better' or 'no clear difference'"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-05",
