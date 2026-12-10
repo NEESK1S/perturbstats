@@ -1,10 +1,10 @@
 """Simulated score tables with a known gap and a known data noise (checklist item VAL-01).
 
-:func:`simulate_scores` writes what cell-eval would write for two models and for the real data's
+[`simulate_scores`][] writes what cell-eval would write for two models and for the real data's
 half-versus-half ceiling, but with the truth planted: the mean signed gap between the models and
 the noise ``N`` of ``docs/methods.md`` (section 5) are chosen by the caller. The tables use
-cell-eval's own wide layout, so they go through :func:`perturbstats.read_pair` and
-:func:`perturbstats.read_ceiling` like real output. ``docs/validation.md`` describes the model in
+cell-eval's own wide layout, so they go through [`perturbstats.read_pair`][] and
+[`perturbstats.read_ceiling`][] like real output. ``docs/validation.md`` describes the model in
 plain words.
 """
 
@@ -153,7 +153,7 @@ def simulate_scores(
     n_perturbations : int, default 100
         Number of perturbations (rows), at least 1.
     metrics : sequence of str, default ("pearson_delta", "mae")
-        Metric columns, in order. Each must be in the registry (:func:`perturbstats.metric_info`)
+        Metric columns, in order. Each must be in the registry ([`perturbstats.metric_info`][])
         with direction "higher" or "lower" and not run-level.
     gap : float or mapping of str to float, default 0.0
         Planted mean signed gap in the metric's own units, positive = A better whatever the

@@ -1,0 +1,99 @@
+# Documentation site. Build: uv run mkdocs build --strict   Preview: uv run mkdocs serve
+# Run from the repository root (the home page includes sections of README.md by path).
+site_name: perturbstats
+site_description: >-
+  Does model A really beat model B on cell-eval scores? Paired comparisons with 95% ranges,
+  multiple-testing-adjusted verdicts and a comparison to the noise in the real data.
+repo_url: https://github.com/NEESK1S/perturbstats
+repo_name: NEESK1S/perturbstats
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+strict: true
+
+# Warnings mkdocs reports about links and pages; with strict: true every one of them fails the
+# build. These are stricter than the defaults (absolute and anchor links are checked too).
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+watch:
+  - README.md
+  - src/perturbstats
+
+theme:
+  name: material
+  # System fonts: the site loads no fonts from Google.
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.top
+    - toc.follow
+
+nav:
+  - Home: index.md
+  - Methods: methods.md
+  - Validation: validation.md
+  - cell-eval file layout: cell-eval-schema.md
+  - Command line: cli.md
+  - API reference:
+      - Overview: api/index.md
+      - Comparing two models: api/comparison.md
+      - Reading files: api/io.md
+      - Metrics: api/metrics.md
+      - Statistics: api/stats.md
+      - Simulation: api/simulate.md
+      - Plotting: api/plotting.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      # Paths are relative to the directory mkdocs runs in: the repository root.
+      base_path: ["."]
+      # A missing file or section is an error, not an empty include.
+      check_paths: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: false
+            members_order: source
+            show_signature_annotations: true
+            separate_signature: true
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            heading_level: 2
+            filters: ["!^_"]
+            docstring_section_style: table
+            merge_init_into_class: true
+            signature_crossrefs: true
+            # [`name`][] in a docstring resolves like a Python name in that scope.
+            scoped_crossrefs: true

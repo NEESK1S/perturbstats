@@ -49,16 +49,23 @@ def _direction_for_best(best: float | None) -> Direction:
 class MetricInfo:
     """What perturbstats knows about one cell-eval metric column.
 
-    Attributes:
-        name: Column name in cell-eval's ``results.csv``.
-        direction: ``"higher"`` or ``"lower"`` is better, or ``"none"`` (not a score).
-        best: Score of a perfect prediction (cell-eval ``best_value``: ONE -> 1.0, ZERO -> 0.0,
-            NONE -> None).
-        run_level: True if cell-eval computes one value per run and repeats it on every row; such
-            a metric cannot be resampled over perturbations.
-        spearman_brown: True if the metric is in cell-eval's ``SB_METRICS`` (its aggregate ceiling
-            is Spearman-Brown corrected).
-        description: One-line description.
+    Attributes
+    ----------
+    name : str
+        Column name in cell-eval's ``results.csv``.
+    direction : Direction
+        ``"higher"`` or ``"lower"`` is better, or ``"none"`` (not a score).
+    best : float or None
+        Score of a perfect prediction (cell-eval ``best_value``: ONE -> 1.0, ZERO -> 0.0,
+        NONE -> None).
+    run_level : bool
+        True if cell-eval computes one value per run and repeats it on every row; such a metric
+        cannot be resampled over perturbations.
+    spearman_brown : bool
+        True if the metric is in cell-eval's ``SB_METRICS`` (its aggregate ceiling is
+        Spearman-Brown corrected).
+    description : str
+        One-line description.
     """
 
     name: str
@@ -169,8 +176,10 @@ def metric_info(name: str) -> MetricInfo:
     Names like ``overlap_at_25`` or ``precision_at_1000`` (other k values cell-eval can be
     configured with) get the settings of ``overlap_at_N`` / ``precision_at_N``.
 
-    Raises:
-        UnknownMetricError: if ``name`` has no entry and does not match that pattern.
+    Raises
+    ------
+    UnknownMetricError
+        If ``name`` has no entry and does not match that pattern.
     """
     info = METRICS.get(name)
     if info is not None:
@@ -188,10 +197,13 @@ def resolve_directions(
 
     An override wins over the registry and also makes an unregistered metric usable.
 
-    Raises:
-        ValueError: if an override value is not ``"higher"``, ``"lower"`` or ``"none"``, or an
-            override key is not one of ``metrics``.
-        UnknownMetricError: listing every metric with no registry entry and no override.
+    Raises
+    ------
+    ValueError
+        If an override value is not ``"higher"``, ``"lower"`` or ``"none"``, or an override key
+        is not one of ``metrics``.
+    UnknownMetricError
+        Listing every metric with no registry entry and no override.
     """
     overrides = dict(overrides or {})
     for key, value in overrides.items():
@@ -240,8 +252,10 @@ def _as_direction(value: str) -> Direction:
 def direction_sign(direction: Direction) -> int:
     """Return +1 for ``"higher"`` and -1 for ``"lower"``.
 
-    Raises:
-        ValueError: for ``"none"`` (or any other value); such metrics are never compared.
+    Raises
+    ------
+    ValueError
+        For ``"none"`` (or any other value); such metrics are never compared.
     """
     if direction == "higher":
         return 1

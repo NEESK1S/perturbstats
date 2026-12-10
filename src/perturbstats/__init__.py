@@ -28,6 +28,7 @@ from perturbstats.metrics import (
 from perturbstats.simulate import SimulatedScores, simulate_scores
 
 __version__: str = version("perturbstats")
+"""The installed version of perturbstats, for example ``"0.1.0"``."""
 
 __all__ = [
     "METRICS",

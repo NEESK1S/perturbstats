@@ -232,7 +232,7 @@
     "verify": [
       "`uv run mkdocs build --strict` exits 0"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "NORM-01",

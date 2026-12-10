@@ -1,6 +1,6 @@
 """Command line: ``perturbstats compare A B [--ceiling C] [--group-col COL] --out DIR``.
 
-Runs :func:`perturbstats.compare` and writes the three outputs of SPEC.md section 4 into ``DIR``:
+Runs [`perturbstats.compare`][] and writes the three outputs of SPEC.md section 4 into ``DIR``:
 ``table.csv`` (one row per metric), ``summary.md`` (the Markdown summary) and ``forest.png``
 (the forest plot). Checklist item API-02.
 

@@ -1,14 +1,14 @@
 """Paired bootstrap over perturbations.
 
 The statistics in this package work on the *signed gap* between two models, one row per
-perturbation and one column per metric (see :func:`signed_gap`). Resampling is split into two
+perturbation and one column per metric (see [`signed_gap`][]). Resampling is split into two
 building blocks so that later analyses can reuse the very same resamples for several arrays:
 
-* :func:`resample_weights` draws the resamples, as count vectors over the rows, in chunks
+* [`resample_weights`][] draws the resamples, as count vectors over the rows, in chunks
   (optionally resampling whole groups of rows, such as donors);
-* :func:`weighted_means` turns a chunk of count vectors into per-column means.
+* [`weighted_means`][] turns a chunk of count vectors into per-column means.
 
-:func:`bootstrap_mean` combines them into a percentile range for the mean of each column.
+[`bootstrap_mean`][] combines them into a percentile range for the mean of each column.
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def weighted_means(weights: npt.ArrayLike, values: npt.ArrayLike) -> FloatArray:
     ----------
     weights : array_like of float, shape (k, n)
         Count vectors over the ``n`` rows, one per resample (as yielded by
-        :func:`resample_weights`).
+        [`resample_weights`][]).
     values : array_like of float, shape (n, m)
         The data; non-finite entries (NaN) are treated as missing.
 
@@ -254,7 +254,7 @@ def bootstrap_mean(
     ----------
     values : array_like of float, shape (n, m) or (n,)
         One row per perturbation, one column per metric, typically the output of
-        :func:`signed_gap`. A 1-D input is treated as a single column. NaN marks a missing
+        [`signed_gap`][]. A 1-D input is treated as a single column. NaN marks a missing
         value.
     n_boot : int, default 10_000
         Number of bootstrap resamples.

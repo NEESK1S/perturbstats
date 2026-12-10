@@ -1,8 +1,8 @@
 """The public comparison: does model A really beat model B? (checklist item API-01).
 
-:func:`compare` reads two cell-eval score tables (and optionally the real-versus-real ceiling),
-runs the statistics of :mod:`perturbstats.stats` on every metric that can be compared and
-returns a :class:`ComparisonResult` with a tidy table, a Markdown summary and a forest plot.
+[`compare`][] reads two cell-eval score tables (and optionally the real-versus-real ceiling),
+runs the statistics of ``perturbstats.stats`` on every metric that can be compared and
+returns a [`ComparisonResult`][] with a tidy table, a Markdown summary and a forest plot.
 ``docs/methods.md`` describes every step; section 8 there summarises this module.
 
 The module is named ``comparison`` (not ``compare``) so that ``perturbstats.compare`` is the
@@ -71,10 +71,10 @@ TABLE_COLUMNS: Final[tuple[str, ...]] = (
     "n_ceiling",
     "n_groups",
 )
-"""Columns of :attr:`ComparisonResult.table`, in order."""
+"""Columns of [`ComparisonResult.table`][perturbstats.comparison.ComparisonResult], in order."""
 
 NO_CEILING_REASON: Final = "no ceiling file given"
-"""``noise_reason`` of every metric when :func:`compare` was called without a ceiling."""
+"""``noise_reason`` of every metric when [`compare`][] was called without a ceiling."""
 
 _NOT_A_SCORE: Final = (
     "not a score: neither a higher nor a lower value is better (for example a count of "
@@ -131,13 +131,13 @@ class ComparisonSettings:
 
 @dataclass(frozen=True, eq=False)
 class ComparisonResult:
-    """Result of :func:`compare`.
+    """Result of [`compare`][].
 
     Attributes
     ----------
     table : pandas.DataFrame
         One row per compared metric, in the score file's column order, with the columns of
-        :data:`TABLE_COLUMNS`:
+        [`TABLE_COLUMNS`][]:
 
         - ``metric``, ``direction`` (``"higher"`` or ``"lower"`` is better);
         - ``n``: perturbations with both models' scores (the rows used for this metric);
@@ -177,7 +177,7 @@ class ComparisonResult:
 
         Each metric has its own x scale (their units differ); a dashed line marks 0, a gray
         band the data noise (when known), and the marker shows the verdict. The legend names
-        the range by ``settings.level``. See :func:`perturbstats.plotting.forest_plot` for the
+        the range by ``settings.level``. See [`perturbstats.plotting.forest_plot`][] for the
         parameters (``title=None`` gives the default title, ``""`` none). The figure is not
         registered with pyplot; save it with ``figure.savefig(path)``.
         """
@@ -212,17 +212,17 @@ def compare(
     Parameters
     ----------
     a, b : str, os.PathLike or pandas.DataFrame
-        cell-eval ``results.csv`` of model A and model B (see :func:`perturbstats.read_pair`;
+        cell-eval ``results.csv`` of model A and model B (see [`perturbstats.read_pair`][];
         rows are paired by perturbation id).
     ceiling : str, os.PathLike or pandas.DataFrame, optional
         cell-eval's real-versus-real ``ceiling_results.csv`` (see
-        :func:`perturbstats.read_ceiling`). Without it the noise comparison is "not available".
+        [`perturbstats.read_ceiling`][]). Without it the noise comparison is "not available".
     group_col, groups : optional
         Grouping for resampling whole groups (e.g. donors), as in
-        :func:`perturbstats.read_pair`.
+        [`perturbstats.read_pair`][].
     directions : mapping of str to str, optional
         Direction overrides (``"higher"``, ``"lower"`` or ``"none"``) per metric, as in
-        :func:`perturbstats.resolve_directions`. An override also makes an unknown metric
+        [`perturbstats.resolve_directions`][]. An override also makes an unknown metric
         usable; it then has no best value, so its noise comparison is "not available".
     n_boot : int, default 10_000
         Bootstrap resamples for the ranges and the noise comparison.
@@ -247,14 +247,14 @@ def compare(
     ------
     ValueError
         If an argument is invalid (checked before any file is read), or a direction override
-        is invalid. :class:`perturbstats.SchemaError` (a ValueError) if a table is malformed,
-        and :class:`perturbstats.UnknownMetricError` if a metric is unknown and has no
+        is invalid. [`perturbstats.SchemaError`][] (a ValueError) if a table is malformed,
+        and [`perturbstats.UnknownMetricError`][] if a metric is unknown and has no
         override.
 
     Warns
     -----
     PairingWarning, CeilingWarning
-        As :func:`perturbstats.read_pair` and :func:`perturbstats.read_ceiling`.
+        As [`perturbstats.read_pair`][] and [`perturbstats.read_ceiling`][].
 
     Notes
     -----
@@ -532,7 +532,7 @@ def _count(n: int, singular: str, plural: str) -> str:
 def count_lines(result: ComparisonResult) -> list[str]:
     """The verdict count line and, with a ceiling, the noise count line of the summary.
 
-    Shared by :meth:`ComparisonResult.to_markdown` and the command line's short report. Plain
+    Shared by [`ComparisonResult.to_markdown`][] and the command line's short report. Plain
     text (no Markdown markup); a single "No metric could be compared." line when no metric was
     compared.
     """

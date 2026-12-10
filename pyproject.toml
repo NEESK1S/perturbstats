@@ -41,6 +41,24 @@ dev = [
     "scipy>=1.15.3",
     "statsmodels>=0.15.0",
 ]
+# Documentation site (uv run mkdocs build --strict). Installed by a plain `uv sync` (see
+# default-groups below); the CI job "lowest dependencies" leaves it out with --no-group docs,
+# because these tools are not needed to test the library. Lower bounds: versions the site was
+# built with (newer releases of several of them need Python 3.11). mkdocstrings before 1.0.7
+# fails with pymdown-extensions 12.2 and later (Highlight.__init__() missing 'md'), and 1.0.7
+# needs Python 3.11; hence the split by Python version below.
+docs = [
+    "mkdocs>=1.6.1",
+    "mkdocs-material>=9.7.7",
+    "mkdocstrings[python]>=1.0.6",
+    "mkdocstrings>=1.0.7; python_version >= '3.11'",
+    "mkdocstrings-python>=2.0.9",
+    "pymdown-extensions>=11.0.2,<12.2; python_version < '3.11'",
+    "pymdown-extensions>=12.3; python_version >= '3.11'",
+]
+
+[tool.uv]
+default-groups = ["dev", "docs"]
 
 [build-system]
 requires = ["hatchling"]

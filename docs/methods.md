@@ -68,13 +68,14 @@ The range for `D` comes from a **paired bootstrap over perturbations**
 - *Percentile range.* With `B` resamples (default `n_boot = 10_000`) and level `level` (default
   0.95), the range is
 
-  ```text
-  low  = quantile of the B resampled means at (1 - level) / 2      (0.025)
-  high = quantile of the B resampled means at 1 - (1 - level) / 2  (0.975)
-  ```
+    ```text
+    low  = quantile of the B resampled means at (1 - level) / 2      (0.025)
+    high = quantile of the B resampled means at 1 - (1 - level) / 2  (0.975)
+    ```
 
-  computed by `numpy.nanquantile` with linear interpolation. The same seed (default 0) gives
-  bit-identical results.
+    computed by `numpy.nanquantile` with linear interpolation. The same seed (default 0) gives
+    bit-identical results.
+
 - *Edge cases.* With fewer than two perturbations with a gap, `low` and `high` are NaN (one
   perturbation cannot show how much the mean varies); the estimate is that single value, or NaN
   if there is none. If every `d_i` is the same number, `low = high = D` exactly.
@@ -102,22 +103,24 @@ narrow.
 - *Exact enumeration:* when `2^U <= n_perm` (default `n_perm = 10_000`, so `U <= 13`), all
   `2^U` patterns are used and
 
-  ```text
-  p = #{patterns with |T*| >= |T|} / 2^U
-  ```
+    ```text
+    p = #{patterns with |T*| >= |T|} / 2^U
+    ```
 
-  The observed pattern and its mirror image both count, so the smallest possible p is
-  `2 / 2^U`. At least 6 units are needed to get below 0.05 (`2 / 64 = 0.031`); 5 units give at
-  best `2 / 32 = 0.0625`.
+    The observed pattern and its mirror image both count, so the smallest possible p is
+    `2 / 2^U`. At least 6 units are needed to get below 0.05 (`2 / 64 = 0.031`); 5 units give at
+    best `2 / 32 = 0.0625`.
+
 - *Monte Carlo:* otherwise `n_perm` random patterns are drawn and
 
-  ```text
-  p = (1 + #{random patterns with |T*| >= |T|}) / (n_perm + 1)
-  ```
+    ```text
+    p = (1 + #{random patterns with |T*| >= |T|}) / (n_perm + 1)
+    ```
 
-  This add-one rule counts the observed data as one of the patterns, so p is never 0 (smallest
-  value `1 / (n_perm + 1)`, about 0.0001 by default) and is a valid p-value. Ties `|T*| = |T|`
-  count as at least as extreme, with a tiny tolerance for rounding.
+    This add-one rule counts the observed data as one of the patterns, so p is never 0 (smallest
+    value `1 / (n_perm + 1)`, about 0.0001 by default) and is a valid p-value. Ties `|T*| = |T|`
+    count as at least as extreme, with a tiny tolerance for rounding.
+
 - *Groups:* with group labels, a unit is a whole group and all its rows flip sign together (for
   the same reason the grouped bootstrap draws whole groups). Then `U` is the number of groups, so
   few groups mean coarse p-values: 4 groups give at best `2 / 16 = 0.125`.
@@ -175,18 +178,18 @@ the gap is compared with.
 2. Mean self-disagreement at half depth: `u = mean(u_i)` over the perturbations that have a
    ceiling value.
 3. Noise `N`, in two cases:
-   - *Metrics cell-eval corrects with the Spearman-Brown formula* (registry flag
-     `spearman_brown`; 20 metrics, all with best = 1, of which 19 are compared because
-     `de_spearman_sig` is run-level). cell-eval's own aggregate ceiling is `C = 2*c / (1 + c)`,
-     which estimates the agreement two replicates of the experiment would show if each had the
-     full number of cells (the halves have only half). The noise is the shortfall of that ceiling: `N = 1 - C = (1 - c) / (1 + c)`. When every `c_i <= 1` this
-     equals `u / (2 - u)`. As in cell-eval, this needs `c > 0`; otherwise the metric has no
-     noise estimate. Column `noise_basis` = "full depth (Spearman-Brown)".
-   - *Other compared metrics that have a best value* (the error metrics `mse`, `mae`,
-     `mse_delta`, `mae_delta`, best = 0). cell-eval gives no depth correction, so `N = u`, the
-     raw half-versus-half error. Each half has only half the cells, so this overstates the noise
-     at full depth; the comparison is therefore conservative for these metrics (it calls more
-     gaps "within data noise"). Column `noise_basis` = "half depth (uncorrected)".
+    - *Metrics cell-eval corrects with the Spearman-Brown formula* (registry flag
+      `spearman_brown`; 20 metrics, all with best = 1, of which 19 are compared because
+      `de_spearman_sig` is run-level). cell-eval's own aggregate ceiling is `C = 2*c / (1 + c)`,
+      which estimates the agreement two replicates of the experiment would show if each had the
+      full number of cells (the halves have only half). The noise is the shortfall of that ceiling: `N = 1 - C = (1 - c) / (1 + c)`. When every `c_i <= 1` this
+      equals `u / (2 - u)`. As in cell-eval, this needs `c > 0`; otherwise the metric has no
+      noise estimate. Column `noise_basis` = "full depth (Spearman-Brown)".
+    - *Other compared metrics that have a best value* (the error metrics `mse`, `mae`,
+      `mse_delta`, `mae_delta`, best = 0). cell-eval gives no depth correction, so `N = u`, the
+      raw half-versus-half error. Each half has only half the cells, so this overstates the noise
+      at full depth; the comparison is therefore conservative for these metrics (it calls more
+      gaps "within data noise"). Column `noise_basis` = "half depth (uncorrected)".
 4. Excess: `E = |D| - N`.
 5. Decision rule, described after the formula block.
 

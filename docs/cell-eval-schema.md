@@ -20,26 +20,28 @@ Where this page says "source", it means that code; where it says "observed", it 
   own `normalize_total` + `log1p` to real and pred. Model A = true log fold changes + N(0, 0.15)
   noise; model B = 0.4 x true log fold changes + N(0, 0.35) noise. Predictions have the same number
   of cells per perturbation as the real data, control included.
-- Script command (throwaway env python, not the project env):
+- Script command (`$ENV` = the throwaway virtualenv with cell-eval, not the project env;
+  `$W` = a scratch folder outside the repo):
 
-  ```bash
-  /tmp/claude-0/s/989045524491/scratchpad/celleval/.venv/bin/python \
-      scripts/make_cell_eval_fixtures.py \
-      --workdir /tmp/claude-0/s/989045524491/scratchpad/celleval/work
-  ```
+    ```bash
+    $ENV/bin/python \
+        scripts/make_cell_eval_fixtures.py \
+        --workdir $W
+    ```
 
 - The script ran these two cell-eval commands (paths shortened to `$W` = the workdir):
 
-  ```bash
-  cell-eval run --adata-pred $W/modelA_pred.h5ad --adata-real $W/real.h5ad \
-      --pert-col target_gene --control-pert non-targeting --profile full \
-      --num-threads 1 --ceiling --ceiling-seed 0 --outdir $W/out_modelA
-  cell-eval run --adata-pred $W/modelB_pred.h5ad --adata-real $W/real.h5ad \
-      --pert-col target_gene --control-pert non-targeting --profile full \
-      --num-threads 1 --ceiling --ceiling-seed 0 --outdir $W/out_modelB
-  ```
+    ```bash
+    cell-eval run --adata-pred $W/modelA_pred.h5ad --adata-real $W/real.h5ad \
+        --pert-col target_gene --control-pert non-targeting --profile full \
+        --num-threads 1 --ceiling --ceiling-seed 0 --outdir $W/out_modelA
+    cell-eval run --adata-pred $W/modelB_pred.h5ad --adata-real $W/real.h5ad \
+        --pert-col target_gene --control-pert non-targeting --profile full \
+        --num-threads 1 --ceiling --ceiling-seed 0 --outdir $W/out_modelB
+    ```
 
-  plus a third, throwaway run with two cell types and `--celltype-col celltype` (section 8).
+    plus a third, throwaway run with two cell types and `--celltype-col celltype` (section 8).
+
 - All 28 metric columns of the `full` profile were produced in both runs and in the ceiling; the
   cell-eval logs contained no "Error computing metric" line and no warnings. **No metric was
   dropped.** Note that cell-eval does not fail when a metric errors: `MetricPipeline._compute_metric`

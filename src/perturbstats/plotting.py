@@ -14,8 +14,8 @@ the left. Each row shows:
 
 One legend at the top explains the markers, the band and the range.
 
-matplotlib is imported inside :func:`forest_plot` only, so ``import perturbstats`` does not load
-it. The figure is a plain :class:`matplotlib.figure.Figure` (not created through pyplot): no
+matplotlib is imported inside [`forest_plot`][] only, so ``import perturbstats`` does not load
+it. The figure is a plain ``matplotlib.figure.Figure`` (not created through pyplot): no
 window opens, nothing global is registered, and it is freed like any other object. Show it in a
 notebook by evaluating it, or save it with ``figure.savefig(path)``.
 
@@ -49,7 +49,7 @@ __all__ = [
 ]
 
 REQUIRED_COLUMNS = ("metric", "gap", "gap_low", "gap_high")
-"""Columns of the table that :func:`forest_plot` needs; ``noise``, ``verdict`` and
+"""Columns of the table that [`forest_plot`][] needs; ``noise``, ``verdict`` and
 ``noise_label`` are used when present."""
 
 X_LABEL: Final = "Gap (A \u2212 B, positive = A better), each metric on its own scale"
@@ -112,9 +112,10 @@ def forest_plot(
     Parameters
     ----------
     table : pandas.DataFrame
-        One row per metric with columns ``metric``, ``gap``, ``gap_low`` and ``gap_high`` (as
-        in :attr:`perturbstats.ComparisonResult.table`). Optional columns: ``noise`` (a band
-        from ``-noise`` to ``+noise`` is shaded when it is finite and positive), ``verdict``
+        One row per metric with columns ``metric``, ``gap``, ``gap_low`` and ``gap_high``
+        (as in [`ComparisonResult.table`][perturbstats.comparison.ComparisonResult]).
+        Optional columns: ``noise`` (a band from ``-noise`` to ``+noise`` is shaded when it is
+        finite and positive), ``verdict``
         (marker style and the text at the right) and ``noise_label`` (second line of that
         text). Other columns are ignored. Rows are drawn top to bottom in table order. NaN is
         allowed: a missing range is not drawn, a missing gap is shown as "n/a".
@@ -123,7 +124,7 @@ def forest_plot(
     row_height : float, default 0.55
         Height of one metric's row in inches.
     title : str, optional
-        Title above the figure; None gives :data:`DEFAULT_TITLE`, ``""`` gives no title.
+        Title above the figure; None gives [`DEFAULT_TITLE`][], ``""`` gives no title.
     level : float, default 0.95
         Level of the ranges, only for the legend ("95% range"); strictly between 0 and 1.
 
@@ -215,7 +216,7 @@ def draw_metric_row(
     """Draw one metric on its own axis.
 
     The noise band (only when ``noise`` is finite and positive), the line at 0, the range and
-    the gap point in the verdict's style (:data:`VERDICT_STYLES`, :data:`NEUTRAL_STYLE` for
+    the gap point in the verdict's style ([`VERDICT_STYLES`][], [`NEUTRAL_STYLE`][] for
     None or an unknown verdict), the metric name at the left and, at the right, ``verdict`` and
     below it ``noise_label`` (each only when given). With the defaults this is a plain row:
     no band, gray hollow point, no text at the right.

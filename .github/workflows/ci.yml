@@ -44,6 +44,9 @@ jobs:
       - name: Test (with coverage of the statistics package, at least 90%)
         if: (success() || failure()) && steps.install.outcome == 'success'
         run: uv run pytest -q --cov=perturbstats.stats --cov-fail-under=90
+      - name: Build the documentation site (strict; not deployed)
+        if: matrix.python-version == '3.12' && (success() || failure()) && steps.install.outcome == 'success'
+        run: uv run mkdocs build --strict
 
   lowest-dependencies:
     # The lower bounds in pyproject.toml must be true: test with the lowest declared version
@@ -57,8 +60,10 @@ jobs:
         with:
           python-version: "3.10"
           enable-cache: true
+      # The documentation tools (dependency group "docs") are left out: they are not needed to
+      # test the library, and the docs build is checked in the job above.
       - name: Install the lowest declared versions of the direct dependencies
-        run: uv sync --all-extras --resolution lowest-direct
+        run: uv sync --all-extras --resolution lowest-direct --no-group docs
       - name: Show the versions under test
         run: uv run --no-sync python -c "import numpy, pandas, matplotlib; print('numpy', numpy.__version__, 'pandas', pandas.__version__, 'matplotlib', matplotlib.__version__)"
       - name: Test

@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml/badge.svg)](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml)
 
+<!-- --8<-- [start:intro] -->
 **What it is.** perturbstats is a small Python library and command-line tool. It reads the score
 tables that cell-eval writes for two models and tells you whether model A really beats model B,
 metric by metric.
@@ -11,7 +12,9 @@ scores. Those rankings rarely say how sure we can be. A model can "win" by 0.01,
 be smaller than the difference between two halves of the same real experiment. perturbstats
 answers one question: **does model A really beat model B on this dataset, and is the gap bigger
 than the noise in the data itself?**
+<!-- --8<-- [end:intro] -->
 
+<!-- --8<-- [start:overview] -->
 ## What it reports
 
 For each metric:
@@ -78,6 +81,7 @@ An excerpt of the summary it prints:
 
 Here A wins on both metrics, but both gaps are smaller than the disagreement between two halves
 of the (simulated) real data.
+<!-- --8<-- [end:overview] -->
 
 ## With your own cell-eval output
 
@@ -156,5 +160,8 @@ uv run mypy src              # type check (strict)
 uv run pytest -q             # tests
 uv run pre-commit install    # run the same checks on every commit
 ```
+
+The documentation site (with the API reference) is built with `uv run mkdocs build --strict`
+into `site/`; `uv run mkdocs serve` previews it at http://127.0.0.1:8000 while you edit.
 
 Licence: MIT (see [LICENSE](LICENSE)).

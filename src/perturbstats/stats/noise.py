@@ -2,7 +2,7 @@
 
 cell-eval's ceiling run splits each perturbation's real cells into two halves and scores one
 half against the other. How far that half-versus-half score falls short of the metric's best
-value is the noise in the real data, in the metric's own units. :func:`noise_comparison`
+value is the noise in the real data, in the metric's own units. [`noise_comparison`][]
 compares the gap between two models with that noise and labels each metric
 ``"beyond data noise"`` or ``"within data noise"`` (or ``"not available"``). The definition,
 with two worked examples, is ``docs/methods.md``, section 5; this module implements it.
@@ -84,7 +84,7 @@ class NoiseResult:
     ----------
     gap : numpy.ndarray of float64, shape (m,)
         ``D``, the mean of the non-missing signed gaps (equal to
-        :func:`bootstrap_mean`'s ``estimate``). NaN for a metric without any gap value.
+        [`bootstrap_mean`][]'s ``estimate``). NaN for a metric without any gap value.
     noise : numpy.ndarray of float64, shape (m,)
         ``N``, the noise in the real data: ``(1 - c) / (1 + c)`` for a Spearman-Brown metric
         (``c`` = mean ceiling score), else the mean of ``|best - c_i|``. NaN when the label is
@@ -94,7 +94,7 @@ class NoiseResult:
         available.
     excess_low : numpy.ndarray of float64, shape (m,)
         ``L``, the ``(1 - level) / 2`` quantile of the resampled excesses ``E_r``. May be
-        minus infinity (see :func:`noise_comparison`). NaN when not available.
+        minus infinity (see [`noise_comparison`][]). NaN when not available.
     label : tuple of str
         ``"beyond data noise"`` if ``L > 0``, ``"within data noise"`` otherwise, or
         ``"not available"``.
@@ -153,7 +153,7 @@ def noise_comparison(
     Parameters
     ----------
     gap : array_like of float, shape (n, m)
-        Per-perturbation signed gap ``d_i`` (the output of :func:`signed_gap`); one row per
+        Per-perturbation signed gap ``d_i`` (the output of [`signed_gap`][]); one row per
         perturbation, one column per metric. NaN marks a missing gap.
     ceiling : array_like of float, shape (n, m)
         Raw half-versus-half ceiling scores ``c_i`` from cell-eval's ``ceiling_results.csv``,
@@ -168,8 +168,8 @@ def noise_comparison(
     level : float, default 0.95
         Confidence level, strictly between 0 and 1; ``L`` is the ``(1 - level) / 2`` quantile.
     seed : int, numpy.random.Generator or None, default 0
-        Source of randomness, as in :func:`bootstrap_mean`. For the same ``seed``, ``n_boot``
-        and ``groups`` the resamples are exactly those of :func:`bootstrap_mean`.
+        Source of randomness, as in [`bootstrap_mean`][]. For the same ``seed``, ``n_boot``
+        and ``groups`` the resamples are exactly those of [`bootstrap_mean`][].
     groups : sequence of hashable or numpy.ndarray, shape (n,), optional
         Group label of each row (e.g. the donor); whole groups are then resampled.
     keep_samples : bool, default False

@@ -1,7 +1,7 @@
 """Paired sign-flip permutation test over perturbations.
 
 Under the null hypothesis that models A and B are equally good, swapping the labels A and B
-for a perturbation only flips the sign of its gap. :func:`sign_flip_test` compares the
+for a perturbation only flips the sign of its gap. [`sign_flip_test`][] compares the
 observed mean gap of each metric with its distribution under random sign flips and gives a
 two-sided p-value per metric.
 """
@@ -81,7 +81,7 @@ def sign_flip_test(
     ----------
     values : array_like of float, shape (n, m) or (n,)
         Signed gap per perturbation (row) and metric (column), typically the output of
-        :func:`signed_gap`. A 1-D input is treated as a single column. NaN marks a missing
+        [`signed_gap`][]. A 1-D input is treated as a single column. NaN marks a missing
         value.
     n_perm : int, default 10_000
         Number of random sign patterns for the Monte Carlo p-value. Also decides the automatic

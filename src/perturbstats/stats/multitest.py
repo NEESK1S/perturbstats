@@ -2,8 +2,8 @@
 
 Comparing two models on many metrics runs one test per metric. Even when the models are
 equally good, some of those tests will come out "significant" by chance, and the more
-metrics there are, the more such false wins appear. :func:`adjust_pvalues` raises each
-p-value to account for the number of metrics tested, and :func:`verdicts` turns the
+metrics there are, the more such false wins appear. [`adjust_pvalues`][] raises each
+p-value to account for the number of metrics tested, and [`verdicts`][] turns the
 adjusted p-values and the signed gaps into the labels ``"A better"``, ``"B better"`` and
 ``"no clear difference"``.
 """
@@ -51,7 +51,7 @@ def adjust_pvalues(p_values: npt.ArrayLike, method: Method = "bh") -> FloatArray
     """Adjust p-values for testing many metrics at once.
 
     A metric is declared a win when its adjusted p-value is at or below the chosen level
-    ``alpha`` (see :func:`verdicts`).
+    ``alpha`` (see [`verdicts`][]).
 
     Parameters
     ----------
@@ -143,7 +143,7 @@ def verdicts(
     gap : array_like of float, shape (m,)
         Signed mean gap per metric, positive when model A is better.
     p_adjusted : array_like of float, shape (m,)
-        Adjusted p-value per metric (from :func:`adjust_pvalues`), each in [0, 1] or NaN.
+        Adjusted p-value per metric (from [`adjust_pvalues`][]), each in [0, 1] or NaN.
     alpha : float, default 0.05
         Level at or below which an adjusted p-value counts as a win. Must be in (0, 1).
 

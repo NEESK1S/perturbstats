@@ -7,11 +7,11 @@ position, and a metric that errored in cell-eval is silently missing as a column
 
 cell-eval's real-versus-real ``ceiling_results.csv`` has exactly the same layout; it holds the raw
 half-versus-half score of each perturbation (no Spearman-Brown correction, see section 9 of the
-schema document) and is read with :func:`read_ceiling`.
+schema document) and is read with [`read_ceiling`][].
 
 cell-eval's files have no group column. For grouped resampling (e.g. by donor) the group label of
 each perturbation comes either from an extra text column of the score tables (``group_col``) or
-from a separate perturbation-to-group mapping (``groups``); see :func:`read_pair`.
+from a separate perturbation-to-group mapping (``groups``); see [`read_pair`][].
 """
 
 from __future__ import annotations
@@ -285,7 +285,7 @@ def read_pair(
     Parameters
     ----------
     a, b : str, os.PathLike or pandas.DataFrame
-        Score tables of model A and model B, each as accepted by :func:`read_scores`.
+        Score tables of model A and model B, each as accepted by [`read_scores`][].
     group_col : str, optional
         Name of the group column (e.g. ``donor``). Without ``groups``, the score tables hold the
         group label of each perturbation in this column; it must be in at least one of them,
@@ -310,7 +310,7 @@ def read_pair(
     Raises
     ------
     SchemaError
-        If either table is malformed (see :func:`read_scores`), if the two tables do not have
+        If either table is malformed (see [`read_scores`][]), if the two tables do not have
         the same set of metric columns (cell-eval omits a metric that errored), or if they share
         no perturbation. When grouping is requested: if the group column is in neither table,
         if A and B give different labels to a paired perturbation, if the separate group table
@@ -391,10 +391,10 @@ def read_ceiling(
     ----------
     source : str, os.PathLike or pandas.DataFrame
         cell-eval's ``ceiling_results.csv`` (same layout as ``results.csv``; see
-        :func:`read_scores`). Not ``agg_ceiling_results.csv``, which has no per-perturbation
+        [`read_scores`][]). Not ``agg_ceiling_results.csv``, which has no per-perturbation
         rows.
     pair : PairedScores
-        The paired model scores, e.g. from :func:`read_pair`. The ceiling is aligned to its
+        The paired model scores, e.g. from [`read_pair`][]. The ceiling is aligned to its
         perturbations (rows) and metrics (columns) by id and by name, never by position.
     group_col : str, optional
         Name of a group column (e.g. ``donor``) that the ceiling file may carry besides the
@@ -414,7 +414,7 @@ def read_ceiling(
     Raises
     ------
     SchemaError
-        If the ceiling table is malformed (see :func:`read_scores`), or shares no perturbation
+        If the ceiling table is malformed (see [`read_scores`][]), or shares no perturbation
         or no metric with the pair (it is then almost certainly the wrong file).
     ValueError
         If ``group_col`` is ``"perturbation"``.
