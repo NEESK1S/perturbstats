@@ -52,7 +52,7 @@
       "Perturbations present in only one file are dropped with a warning that names how many",
       "Mismatched metric sets raise a clear error"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "IO-03",

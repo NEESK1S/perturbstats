@@ -6,6 +6,15 @@ multiple-testing-adjusted verdicts and a comparison to the noise in the real dat
 
 from importlib.metadata import version
 
+from perturbstats.io import PairedScores, PairingWarning, SchemaError, read_pair, read_scores
+
 __version__: str = version("perturbstats")
 
-__all__ = ["__version__"]
+__all__ = [
+    "PairedScores",
+    "PairingWarning",
+    "SchemaError",
+    "__version__",
+    "read_pair",
+    "read_scores",
+]
