@@ -752,6 +752,7 @@ def _perturbation_ids(column: pd.Series, label: str) -> list[str]:
 def _metric_values(column: pd.Series, metric: str, label: str) -> npt.NDArray[np.float64]:
     if pd.api.types.is_bool_dtype(column.dtype):
         raise SchemaError(f"{label}: metric column '{metric}' is not numeric (boolean values)")
+    values: npt.NDArray[np.float64]
     if pd.api.types.is_numeric_dtype(column.dtype) and not pd.api.types.is_complex_dtype(
         column.dtype
     ):

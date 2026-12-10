@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from _exact_csv import read_csv_exact
 from perturbstats import (
     CeilingWarning,
     PairedScores,
@@ -34,7 +35,7 @@ N_DONORS = 4
 
 
 def _raw(path: Path) -> pd.DataFrame:
-    return pd.read_csv(path, dtype={"perturbation": str})
+    return read_csv_exact(path, dtype={"perturbation": str})
 
 
 def _donor_of(perturbation: str) -> str:

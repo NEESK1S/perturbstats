@@ -17,7 +17,13 @@ from typing import Final, Literal
 import numpy as np
 import numpy.typing as npt
 
-from perturbstats.stats._common import FloatArray, GroupsLike, SeedLike, _group_index
+from perturbstats.stats._common import (
+    FloatArray,
+    GroupsLike,
+    SeedLike,
+    _column_sums,
+    _group_index,
+)
 from perturbstats.stats.bootstrap import (
     _constant_columns,
     _groups_per_column,
@@ -204,7 +210,8 @@ def noise_comparison(
     The label is "not available" (with a reason) when the metric has no best value, has no
     ceiling value, has fewer than 2 perturbations (or, with groups, groups) with a ceiling
     value, is a Spearman-Brown metric with ``c <= 0``, or has fewer than 2 perturbations (or
-    groups) with a gap. Other metrics are unaffected.
+    groups) with a gap. Other metrics are unaffected: every column is computed on its own, so
+    its results are bit-identical whatever other columns the arrays hold.
     """
     d, c_values, best_arr, sb = _validated_inputs(gap, ceiling, best, spearman_brown)
     if n_boot < 1:
@@ -267,8 +274,9 @@ def noise_comparison(
     start = 0
     for weights in resample_weights(n_rows, n_boot, rng, groups=groups):
         stop = start + weights.shape[0]
-        # The full gap matrix, as in bootstrap_mean, so D_r is bit-identical to its samples.
-        gap_r = weighted_means(weights, d)[:, cols]
+        # weighted_means computes each column on its own, so D_r is bit-identical to
+        # bootstrap_mean's samples for the same column whatever other columns are present.
+        gap_r = weighted_means(weights, d[:, cols])
         noise_r = np.where(
             sb_cols,
             _spearman_brown_noise(weighted_means(weights, c_cols)),
@@ -360,7 +368,7 @@ def _validated_inputs(
 def _column_means(values: FloatArray, present: npt.NDArray[np.bool_]) -> FloatArray:
     """Mean of the present entries of each column (as in bootstrap_mean), NaN if none."""
     counts = present.sum(axis=0)
-    totals = np.where(present, values, 0.0).sum(axis=0)
+    totals = _column_sums(np.where(present, values, 0.0))
     out = np.full(values.shape[1], np.nan)
     np.divide(totals, counts, out=out, where=counts > 0)
     return out

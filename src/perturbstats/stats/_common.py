@@ -26,6 +26,42 @@ def _validated_values(values: npt.ArrayLike) -> FloatArray:
     return data
 
 
+# Column independence
+# -------------------
+# A metric's numbers must not depend, even in the last bit, on which other metrics are in the
+# same array (compare() computes one metric at a time; direct callers may pass many). Two
+# NumPy operations break that when applied to a whole (n, m) array at once:
+#
+# * ``left @ values`` is one matrix-matrix product (BLAS gemm). How gemm splits and orders the
+#   additions for a column depends on the CPU kernel OpenBLAS picks and on the other columns,
+#   so a column's result can differ from the product with that column alone.
+# * ``values.sum(axis=0)`` adds the rows one after another for m > 1 columns but uses
+#   pairwise summation for a single (contiguous) column.
+#
+# The helpers below therefore work on one contiguous column at a time: every column goes
+# through exactly the same computation whatever other columns are present, on every kernel.
+# For a single column they give the same bits as the whole-array expressions did.
+
+
+def _column_sums(values: FloatArray) -> FloatArray:
+    """Sum of each column of a 2-D array, each computed on its own (see above)."""
+    out = np.empty(values.shape[1], dtype=np.float64)
+    for j in range(values.shape[1]):
+        out[j] = np.ascontiguousarray(values[:, j]).sum()
+    return out
+
+
+def _column_products(left: FloatArray, right: FloatArray) -> FloatArray:
+    """``left @ right`` for ``(k, n)`` and ``(n, m)`` arrays, one column of ``right`` at a time.
+
+    Each column is a matrix-vector product of ``left`` with that column alone (see above).
+    """
+    out = np.empty((left.shape[0], right.shape[1]), dtype=np.float64)
+    for j in range(right.shape[1]):
+        out[:, j] = left @ np.ascontiguousarray(right[:, j])
+    return out
+
+
 def _group_index(groups: GroupsLike, n_rows: int) -> tuple[npt.NDArray[np.int64], int]:
     """Number each row's group by the sorted order of the distinct labels.
 

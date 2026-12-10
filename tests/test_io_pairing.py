@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 import perturbstats
+from _exact_csv import read_csv_exact
 from perturbstats import PairedScores, PairingWarning, SchemaError, read_pair, read_scores
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "cell_eval"
@@ -25,7 +26,7 @@ N_METRICS = 28
 
 def _raw(path: Path) -> pd.DataFrame:
     """The fixture exactly as pandas reads it, for comparing against the reader."""
-    return pd.read_csv(path, dtype={"perturbation": str})
+    return read_csv_exact(path, dtype={"perturbation": str})
 
 
 def _write(tmp_path: Path, name: str, text: str) -> Path:

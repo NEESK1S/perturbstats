@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import perturbstats
+from _exact_csv import read_csv_exact
 from perturbstats import (
     CeilingScores,
     CeilingWarning,
@@ -44,7 +45,7 @@ def _values(ceiling: CeilingScores) -> npt.NDArray[np.float64]:
 
 def _raw() -> pd.DataFrame:
     """The ceiling fixture exactly as pandas reads it."""
-    return pd.read_csv(CEILING_CSV, dtype={"perturbation": str})
+    return read_csv_exact(CEILING_CSV, dtype={"perturbation": str})
 
 
 def _write(tmp_path: Path, frame: pd.DataFrame, name: str = "ceiling_results.csv") -> Path:

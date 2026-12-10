@@ -18,6 +18,7 @@ from perturbstats.stats._common import (
     FloatArray,
     GroupsLike,
     SeedLike,
+    _column_sums,
     _group_index,
     _validated_values,
 )
@@ -27,7 +28,7 @@ __all__ = ["PermutationResult", "sign_flip_test"]
 #: Most units for which every sign pattern may be enumerated (2**22, about 4 million).
 MAX_EXACT_UNITS = 22
 
-# Upper bound on the number of entries of any temporary array built per chunk of patterns.
+# Upper bound on the number of entries of the sign patterns built per chunk.
 _CHUNK_ENTRIES = 4_000_000
 
 # Relative tolerance for ties between a flipped statistic and the observed one. See the
@@ -140,6 +141,8 @@ def sign_flip_test(
 
     Edge cases:
 
+    * Every column is computed on its own, so its statistic and p-value are bit-identical
+      whatever other columns ``values`` holds (with the same ``seed`` and ``groups``).
     * Missing values are handled per column; other columns are unaffected. A unit with no
       non-missing value in a column contributes 0 to every flipped sum there.
     * A column with no non-missing value has NaN ``statistic`` and ``p_value``.
@@ -181,22 +184,27 @@ def sign_flip_test(
 
     n = present.sum(axis=0).astype(np.int64)
     n_units = unit_has_data.sum(axis=0).astype(np.int64)
-    observed = unit_sums.sum(axis=0)
+    observed = _column_sums(unit_sums)
     statistic = np.full(n_cols, np.nan)
     np.divide(observed, n, out=statistic, where=n > 0)
 
     # Ties: patterns whose flipped sum equals the observed one in exact arithmetic (for
     # example the identity and the all-minus pattern, or any pattern when only one unit has
-    # data or all gaps are zero) must count as "at least as extreme", but the matrix product
+    # data or all gaps are zero) must count as "at least as extreme", but the product
     # may round them a few ulps below |observed|. Its rounding error is bounded by a small
     # multiple of eps * sum_u |S[u, j]|, so we lower the threshold by 1e-12 times that scale
     # (far above rounding, far below any real difference between distinct sums). Comparing
     # sums instead of means is equivalent because n_j > 0 is the same for every pattern.
-    scale = np.abs(unit_sums).sum(axis=0)
+    scale = _column_sums(np.abs(unit_sums))
     threshold = np.abs(observed) - _TIE_RTOL * scale
 
     hits = np.zeros(n_cols, dtype=np.int64)
-    chunk = max(1, _CHUNK_ENTRIES // max(n_units_total, n_cols))
+    # Each column is flipped on its own, by a matrix-vector product with that column alone, and
+    # the chunk size does not depend on the number of columns: a column's flipped sums, and so
+    # its p-value, are then bit-identical whatever other columns are present (see the note on
+    # column independence in _common.py).
+    chunk = max(1, _CHUNK_ENTRIES // n_units_total)
+    columns = [np.ascontiguousarray(unit_sums[:, j]) for j in range(n_cols)]
     if use_exact:
         patterns: Iterator[FloatArray] = _all_sign_patterns(n_units_total, chunk)
         n_evaluated = 1 << n_units_total
@@ -204,12 +212,12 @@ def sign_flip_test(
         patterns = _random_sign_patterns(n_units_total, n_perm, chunk, np.random.default_rng(seed))
         n_evaluated = int(n_perm)
     for signs in patterns:
-        flipped = signs @ unit_sums
-        hits += (np.abs(flipped) >= threshold).sum(axis=0)
+        for j, column in enumerate(columns):
+            hits[j] += np.count_nonzero(np.abs(signs @ column) >= threshold[j])
 
     # Exact: share of all patterns. Monte Carlo: add-one estimator (observed data counted once).
-    p_value = hits / float(n_evaluated) if use_exact else (1.0 + hits) / (n_evaluated + 1.0)
-    p_value = np.minimum(p_value, 1.0)
+    raw_p = hits / float(n_evaluated) if use_exact else (1.0 + hits) / (n_evaluated + 1.0)
+    p_value = np.asarray(np.minimum(raw_p, 1.0), dtype=np.float64)
     p_value[n == 0] = np.nan
 
     return PermutationResult(

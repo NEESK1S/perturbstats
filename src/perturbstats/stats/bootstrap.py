@@ -24,6 +24,8 @@ from perturbstats.stats._common import (
     FloatArray,
     GroupsLike,
     SeedLike,
+    _column_products,
+    _column_sums,
     _group_index,
     _validated_values,
 )
@@ -146,10 +148,12 @@ def resample_weights(
         idx = rng.integers(0, n_units, size=(k, n_units), dtype=np.int64)
         # Offset each resample's indices into its own block so one bincount counts them all.
         idx += (np.arange(k, dtype=np.int64) * n_units)[:, None]
-        counts = np.bincount(idx.ravel(), minlength=k * n_units).reshape(k, n_units)
+        counts: npt.NDArray[np.intp] = np.bincount(idx.ravel(), minlength=k * n_units).reshape(
+            k, n_units
+        )
         if group_of_row is not None:
             # take() keeps C order (fancy indexing on axis 1 would give an F-ordered array,
-            # which changes the summation order in later matrix products).
+            # which changes the summation order in the later matrix-vector products).
             counts = np.take(counts, group_of_row, axis=1)
         yield counts.astype(np.float64, order="C")
         done += k
@@ -181,16 +185,19 @@ def weighted_means(weights: npt.ArrayLike, values: npt.ArrayLike) -> FloatArray:
 
     Notes
     -----
-    This equals "take the rows of each resample, then ``nanmean`` each column", computed by two
-    matrix products instead of materialising the resampled data.
+    This equals "take the rows of each resample, then ``nanmean`` each column", computed by
+    matrix-vector products instead of materialising the resampled data. Each column is
+    computed on its own, so its result is bit-identical whatever other columns ``values``
+    holds (one matrix-matrix product could round a column differently depending on the
+    others and on the CPU kernel BLAS picks).
     """
     w = np.asarray(weights, dtype=np.float64)
     v = np.asarray(values, dtype=np.float64)
     if w.ndim != 2 or v.ndim != 2 or w.shape[1] != v.shape[0]:
         raise ValueError(f"weights must be (k, n) and values (n, m); got {w.shape} and {v.shape}")
     present = np.isfinite(v)
-    totals = w @ np.where(present, v, 0.0)
-    counts = w @ present.astype(np.float64)
+    totals = _column_products(w, np.where(present, v, 0.0))
+    counts = _column_products(w, present.astype(np.float64))
     out = np.full(totals.shape, np.nan)
     np.divide(totals, counts, out=out, where=counts > 0)
     return out
@@ -286,6 +293,8 @@ def bootstrap_mean(
 
     Edge cases:
 
+    * Every column is computed on its own, so its results are bit-identical whatever other
+      columns ``values`` holds (with the same ``seed``, ``n_boot`` and ``groups``).
     * Missing values are handled per column; other columns are unaffected. A resample that
       contains no non-missing row of a column gives no mean for it and is left out of that
       column's quantiles (if no resample gives a mean, the range is NaN).
@@ -318,7 +327,7 @@ def bootstrap_mean(
 
     present = ~np.isnan(data)
     n = present.sum(axis=0).astype(np.int64)
-    totals = np.where(present, data, 0.0).sum(axis=0)
+    totals = _column_sums(np.where(present, data, 0.0))
     estimate = np.full(n_cols, np.nan)
     np.divide(totals, n, out=estimate, where=n > 0)
 

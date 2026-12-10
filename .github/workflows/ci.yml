@@ -28,12 +28,38 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Install dependencies
+        id: install
         run: uv sync --all-extras --locked
+      # The checks below run even when an earlier one fails (so one failure cannot hide
+      # another), but not when the install failed; any failed step still fails the job.
       - name: Lint
+        if: (success() || failure()) && steps.install.outcome == 'success'
         run: uv run ruff check .
       - name: Check formatting
+        if: (success() || failure()) && steps.install.outcome == 'success'
         run: uv run ruff format --check .
       - name: Type check
+        if: (success() || failure()) && steps.install.outcome == 'success'
         run: uv run mypy src
       - name: Test (with coverage of the statistics package, at least 90%)
+        if: (success() || failure()) && steps.install.outcome == 'success'
         run: uv run pytest -q --cov=perturbstats.stats --cov-fail-under=90
+
+  lowest-dependencies:
+    # The lower bounds in pyproject.toml must be true: test with the lowest declared version
+    # of every direct dependency (numpy, pandas, matplotlib and the dev tools).
+    name: lowest dependencies (Python 3.10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.10"
+          enable-cache: true
+      - name: Install the lowest declared versions of the direct dependencies
+        run: uv sync --all-extras --resolution lowest-direct
+      - name: Show the versions under test
+        run: uv run --no-sync python -c "import numpy, pandas, matplotlib; print('numpy', numpy.__version__, 'pandas', pandas.__version__, 'matplotlib', matplotlib.__version__)"
+      - name: Test
+        run: uv run --no-sync pytest -q
