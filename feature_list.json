@@ -62,7 +62,7 @@
       "Every metric in docs/cell-eval-schema.md has a direction",
       "A test fails if a metric in the fixtures has no direction"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "IO-04",

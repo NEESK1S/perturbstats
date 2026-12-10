@@ -335,3 +335,49 @@ Ambiguities and cautions for the noise comparison:
   scalars repeated on every row.
 - Registry descriptions have small errors: `mae_delta` is described as "Mean squared error";
   `mse` / `mae` say "from control" but compare perturbation means, not deltas.
+
+## 11. Directions perturbstats uses (IO-03)
+
+Registry: `perturbstats.METRICS` in `src/perturbstats/metrics.py`. Direction follows cell-eval's
+`best_value` (section 7): best 1 -> `higher` is better, best 0 -> `lower` is better, no best ->
+`none`. `tests/test_metrics_registry.py` checks this table against the registry row for row.
+
+| Metric column | Direction | Best | Run-level | Spearman-Brown |
+|---|---|---|---|---|
+| `overlap_at_N` | higher | 1 | no | yes |
+| `overlap_at_50` | higher | 1 | no | yes |
+| `overlap_at_100` | higher | 1 | no | yes |
+| `overlap_at_200` | higher | 1 | no | yes |
+| `overlap_at_500` | higher | 1 | no | yes |
+| `precision_at_N` | higher | 1 | no | yes |
+| `precision_at_50` | higher | 1 | no | yes |
+| `precision_at_100` | higher | 1 | no | yes |
+| `precision_at_200` | higher | 1 | no | yes |
+| `precision_at_500` | higher | 1 | no | yes |
+| `de_spearman_sig` | higher | 1 | yes | yes |
+| `de_direction_match` | higher | 1 | no | yes |
+| `de_spearman_lfc_sig` | higher | 1 | no | yes |
+| `de_sig_genes_recall` | higher | 1 | no | yes |
+| `de_nsig_counts_real` | none | none | no | no |
+| `de_nsig_counts_pred` | none | none | no | no |
+| `pr_auc` | higher | 1 | no | yes |
+| `roc_auc` | higher | 1 | no | yes |
+| `pearson_delta` | higher | 1 | no | yes |
+| `mse` | lower | 0 | no | no |
+| `mae` | lower | 0 | no | no |
+| `mse_delta` | lower | 0 | no | no |
+| `mae_delta` | lower | 0 | no | no |
+| `discrimination_score_l1` | higher | 1 | no | yes |
+| `discrimination_score_l2` | higher | 1 | no | yes |
+| `discrimination_score_cosine` | higher | 1 | no | yes |
+| `pearson_edistance` | higher | 1 | yes | no |
+| `clustering_agreement` | higher | 1 | yes | no |
+
+`de_nsig_counts_real` and `de_nsig_counts_pred` get direction `none`: they are counts of
+significant genes, not scores (cell-eval gives `de_nsig_counts` best value NONE), and the real
+count is identical for both models; they have an explicit entry so that no column is silently
+unregistered, and perturbstats never compares them. Run-level marks the three metrics that
+cell-eval computes once per run and repeats on every row (section 3); they cannot be resampled
+over perturbations. Other k values of `overlap_at_<k>` / `precision_at_<k>` resolve like
+`overlap_at_N` / `precision_at_N`; any other metric, or a different direction for a listed one,
+needs the override argument, e.g. `resolve_directions(columns, overrides={"my_score": "lower"})`.
