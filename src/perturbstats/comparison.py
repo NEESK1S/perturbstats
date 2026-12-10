@@ -521,6 +521,40 @@ def _count(n: int, singular: str, plural: str) -> str:
     return f"{n:,} {singular if n == 1 else plural}"
 
 
+def count_lines(result: ComparisonResult) -> list[str]:
+    """The verdict count line and, with a ceiling, the noise count line of the summary.
+
+    Shared by :meth:`ComparisonResult.to_markdown` and the command line's short report. Plain
+    text (no Markdown markup); a single "No metric could be compared." line when no metric was
+    compared.
+    """
+    table, s = result.table, result.settings
+    n_metrics = len(table)
+    if n_metrics == 0:
+        return ["No metric could be compared."]
+    verdict = table["verdict"]
+    n_a = int((verdict == A_BETTER).sum())
+    n_b = int((verdict == B_BETTER).sum())
+    n_none = int((verdict == NO_CLEAR_DIFFERENCE).sum())
+    lines = [
+        f"A better on {n_a} of {_count(n_metrics, 'metric', 'metrics')}, B better on {n_b}, "
+        f"no clear difference on {n_none}."
+    ]
+    if s.ceiling:
+        label = table["noise_label"]
+        n_beyond = int((label == BEYOND_NOISE).sum())
+        n_within = int((label == WITHIN_NOISE).sum())
+        n_unavailable = int((label == NOISE_NOT_AVAILABLE).sum())
+        holds = int(((verdict != NO_CLEAR_DIFFERENCE) & (label == BEYOND_NOISE)).sum())
+        lines.append(
+            f"Noise comparison: {n_beyond} beyond data noise, {n_within} within data noise, "
+            f"{n_unavailable} not available. "
+            f"{_count(holds, 'win holds', 'wins hold')} up (a win that is also beyond "
+            "data noise)."
+        )
+    return lines
+
+
 def _markdown(result: ComparisonResult) -> str:
     table, skipped, s = result.table, result.skipped, result.settings
     n_metrics = len(table)
@@ -548,7 +582,7 @@ def _markdown(result: ComparisonResult) -> str:
     lines.append("")
 
     if n_metrics == 0:
-        lines.append("No metric could be compared.")
+        lines.extend(count_lines(result))
         lines.append("")
     else:
         lines.append(
@@ -573,27 +607,7 @@ def _markdown(result: ComparisonResult) -> str:
             ]
             lines.append("| " + " | ".join(_cell(c) for c in cells) + " |")
         lines.append("")
-
-        verdict = table["verdict"]
-        n_a = int((verdict == A_BETTER).sum())
-        n_b = int((verdict == B_BETTER).sum())
-        n_none = int((verdict == NO_CLEAR_DIFFERENCE).sum())
-        lines.append(
-            f"A better on {n_a} of {_count(n_metrics, 'metric', 'metrics')}, B better on {n_b}, "
-            f"no clear difference on {n_none}."
-        )
-        if s.ceiling:
-            label = table["noise_label"]
-            n_beyond = int((label == BEYOND_NOISE).sum())
-            n_within = int((label == WITHIN_NOISE).sum())
-            n_unavailable = int((label == NOISE_NOT_AVAILABLE).sum())
-            holds = int(((verdict != NO_CLEAR_DIFFERENCE) & (label == BEYOND_NOISE)).sum())
-            lines.append(
-                f"Noise comparison: {n_beyond} beyond data noise, {n_within} within data noise, "
-                f"{n_unavailable} not available. "
-                f"{_count(holds, 'win holds', 'wins hold')} up (a win that is also beyond "
-                "data noise)."
-            )
+        lines.extend(count_lines(result))
         lines.append("")
 
     if len(skipped):

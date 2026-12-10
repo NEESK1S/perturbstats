@@ -205,7 +205,7 @@
       "CLI test with fixtures writes all three files",
       "`perturbstats --help` documents every option"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "API-03",
