@@ -126,5 +126,29 @@ stated.
 | 12 groups x 10 perturbations, group sd 0.03, gap 0.12, grouped test | 1.000 | | at least 0.9 |
 | Large gap with 20% of scores missing (about 32 of 50 perturbations usable) | 0.898 | 0.908 (n = 32) | at least 0.85 |
 
-The calibration check of the full verdict over many simulated datasets and the property-based
-(hypothesis) checks of SPEC section 5 are added by the next checklist items, using this harness.
+### Calibration
+
+`tests/validation/test_calibration.py` runs the same chain (sign-flip test with 1,000 patterns)
+on simulated datasets with no true gap (planted gap 0, spread `sd = 0.1`) and counts the false
+wins. The verdict comes from a two-sided test at level 0.05, so with no true gap the nominal rate
+of any false win ("A better" or "B better") is 0.05; that is the false-positive rate bounded by
+[0.03, 0.07]. A false "A better" alone has nominal rate 0.025 (half of it) and is checked
+separately, as is "B better", with the band [0.012, 0.040]. Seeds are fixed and differ between
+scenarios, so no two scenarios share a dataset. The Monte Carlo standard error of a 0.05 rate is
+0.007 with 1,000 datasets and 0.005 with 2,000. Metric `pearson_delta` unless stated.
+
+| Scenario | Datasets | Measured | Asserted |
+|---|---|---|---|
+| n = 50 (the item's verify step) | 2,000 | any win 0.0475; "A better" 0.0240, "B better" 0.0235 | any win 0.03 to 0.07; each side 0.012 to 0.040 |
+| `mae` (lower is better), n = 50 | 1,000 | any win 0.045 ("A better" 0.021, "B better" 0.024) | 0.03 to 0.07 |
+| Small sample, n = 12 (1,000 of 4,096 sign patterns sampled) | 1,000 | any win 0.059 ("A better" 0.034, "B better" 0.025) | 0.03 to 0.07 |
+| 12 groups x 8 perturbations, group sd 0.05, grouped test | 1,000 | any win 0.056 | 0.025 to 0.075 (only 12 units, so more slack) |
+| Same datasets, groups ignored | 1,000 | any win 0.222 | above 0.15 (ignoring donors produces false wins) |
+| 6 metrics (as in the power check), n = 60, none with a gap | 1,000 | any win on any metric: BH 0.048, Holm 0.047; per metric 0.004 to 0.013 under both | family at most 0.07 under each; each metric below 0.03 |
+| n = 50 with 20% of scores missing | 1,000 | any win 0.050 ("A better" 0.028, "B better" 0.022) | 0.03 to 0.07 |
+
+With independent metrics and nothing real, BH and Holm both keep the chance of at least one false
+win across the family at 0.05, which is what the several-metrics row checks.
+
+The property-based (hypothesis) checks of SPEC section 5 are added by the next checklist item,
+using this harness.

@@ -28,6 +28,7 @@ dev = [
     "pre-commit>=4.6.2",
     "pytest>=8",
     "pytest-cov",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
     "scipy>=1.15.3",
     "statsmodels>=0.15.0",
@@ -42,7 +43,8 @@ packages = ["src/perturbstats"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
-addopts = "--doctest-modules"
+# -n auto: run tests in parallel (pytest-xdist); the simulation checks dominate the run time.
+addopts = "--doctest-modules -n auto"
 
 [tool.ruff]
 line-length = 100

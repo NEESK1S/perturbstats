@@ -25,12 +25,17 @@ def verdicts_for(
     method: Method = "bh",
     n_perm: int = 1000,
     seed: int = 0,
+    use_groups: bool = True,
 ) -> list[Verdict]:
     """Return the verdict of each metric of ``sim``, in metric order.
 
     Chain: ``read_pair`` -> ``resolve_directions`` / ``direction_sign`` -> ``signed_gap`` ->
     ``sign_flip_test`` (grouped when ``sim`` has groups) -> ``adjust_pvalues`` -> ``verdicts``
     of the mean gap and the adjusted p-value.
+
+    With ``use_groups=False`` the group column is dropped from both tables before
+    ``read_pair``, so the chain treats every perturbation as an independent unit, as a user
+    who ignores the donor structure would.
 
     Examples
     --------
@@ -39,7 +44,10 @@ def verdicts_for(
     >>> verdicts_for(sim)
     ['A better', 'A better']
     """
-    pair = read_pair(sim.a, sim.b, group_col=sim.group_col)
+    if use_groups or sim.group_col is None:
+        pair = read_pair(sim.a, sim.b, group_col=sim.group_col)
+    else:
+        pair = read_pair(sim.a.drop(columns=sim.group_col), sim.b.drop(columns=sim.group_col))
     directions = resolve_directions(pair.metrics)
     signs = np.array([direction_sign(directions[m]) for m in pair.metrics], dtype=np.float64)
     gaps = signed_gap(pair.a, pair.b, signs)
