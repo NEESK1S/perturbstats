@@ -131,7 +131,7 @@
       "docs/methods.md has a section 'Noise comparison' with a formula and a worked toy example",
       "claude-progress.txt has a line recording the lead's review of that section"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-06",
