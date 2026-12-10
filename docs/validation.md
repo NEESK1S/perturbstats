@@ -1,0 +1,107 @@
+# How the statistics are checked
+
+SPEC section 5 asks for simulation tests with a known truth. This page describes the simulation
+harness that produces such data and lists the simulation checks in the test suite.
+
+## 1. Simulation harness
+
+`perturbstats.simulate_scores` (module `src/perturbstats/simulate.py`) makes the three tables
+cell-eval would write for one dataset: the per-perturbation scores of model A and model B
+(`results.csv`) and the real data's half-versus-half ceiling (`ceiling_results.csv`), in
+cell-eval's wide layout (`perturbation` column first, then one column per metric). The difference
+from real output is that the true gap between the models and the true noise in the data are
+chosen by the caller, so a test can check whether the statistics recover them. The tables go
+through the same readers as real files (`read_pair`, `read_ceiling`).
+
+**What is planted** (per metric, or one number for all metrics):
+
+- `gap`: the true mean signed gap in the metric's own units. Positive always means A is better,
+  whatever the metric's direction (docs/methods.md, section 2); for `mae` a positive gap means
+  A's error is lower.
+- `noise`: the true data noise `N` exactly as defined in docs/methods.md, section 5.
+- `gap_sd`: how much the gap varies from perturbation to perturbation.
+- `n_groups` and `group_sd`: optional groups (for example donors) and how much the gap varies
+  from group to group.
+- `missing_rate`: the chance that any one model score is missing.
+
+**What is random.** For one metric, with `s = +1` when higher is better and `-1` when lower is
+better, perturbation `i` gets:
+
+```text
+q_i  shared level, the same for A and B (some perturbations are harder than others)
+     best value 1: Normal(mean 0.5, sd 0.1)
+     best value 0: Gamma with mean 0.2 and sd 0.03 (always positive)
+e_i  Normal(0, gap_sd)                       perturbation-to-perturbation spread of the gap
+g_k  Normal(0, group_sd), one per group k    group effect, shared by the group's perturbations
+
+d_i = gap + g_group(i) + e_i                 planted per-perturbation gap
+b_i = q_i
+a_i = q_i + s * d_i                          so s * (a_i - b_i) = d_i exactly
+```
+
+Because both models share `q_i`, the comparison is paired, as in real data. Scores are not
+clipped to a metric's natural range (a Pearson r may exceed 1 and an error may be negative when
+the gap is large); clipping would shift the mean gap away from the planted value.
+
+**The ceiling.** Each perturbation gets a half-versus-half score `c_i`, drawn so that the noise
+of the whole population equals the planted `noise`:
+
+```text
+Spearman-Brown metrics (best value 1):
+  N = (1 - c) / (1 + c), so the mean ceiling must be c = (1 - N) / (1 + N)
+  1 - c_i ~ Beta with mean 1 - c (concentration 20), so every c_i lies between 0 and 1
+Error metrics (best value 0):
+  N = mean(c_i)
+  c_i ~ Gamma with mean N (shape 8), so every c_i is >= 0
+noise = 0 gives a perfect ceiling: every c_i equals the best value
+```
+
+A Spearman-Brown metric therefore needs `0 <= noise < 1`; an error metric needs `noise >= 0`.
+The ceiling is never missing. With many perturbations, the noise that `noise_comparison`
+measures from the simulated ceiling is within 2% of the planted value (checked with 20,000
+perturbations in `tests/test_simulate.py`).
+
+**Groups and ids.** Perturbation `i` (counting from 0) is in group `i mod n_groups`, so groups
+are balanced; labels are `g01`, `g02`, ... and perturbation ids `p0001`, `p0002`, ..., padded
+to equal width. Only metrics with a direction and one value per perturbation can be simulated
+(not `de_nsig_counts_*`, not the run-level `de_spearman_sig`, `pearson_edistance` and
+`clustering_agreement`). Each metric has its own random stream, and the same `seed` gives the
+same tables.
+
+**What is returned.** A `SimulatedScores` with the tables `a`, `b` and `ceiling`, `group_col`
+(the group column's name, or None), `gaps` (the planted `d_i`, same layout) and `truth`: one
+row per metric with `metric, direction, gap, noise, gap_sd, group_sd, best, spearman_brown`.
+`write(directory)` saves `modelA/results.csv`, `modelB/results.csv` and
+`real/ceiling_results.csv`.
+
+```python
+import perturbstats as ps
+
+sim = ps.simulate_scores(200, ["pearson_delta", "mae"], gap=0.05, noise=0.02, n_groups=8, seed=1)
+pair = ps.read_pair(sim.a, sim.b, group_col=sim.group_col)
+ceiling = ps.read_ceiling(sim.ceiling, pair, group_col=sim.group_col)
+print(sim.truth)  # what the statistics should find
+sim.write("sim_output")  # the same tables as cell-eval-style CSV files
+```
+
+## 2. Checks
+
+Simulation checks already in the test suite. Figures are those measured with the tests' fixed
+seeds; the test asserts the band in brackets.
+
+| Check | Test | Measured |
+|---|---|---|
+| 95% range covers the true mean (300 datasets, 60 rows) | `tests/stats/test_bootstrap.py::test_coverage_of_95_percent_range` | 92.3% coverage [0.90 to 0.985] |
+| Grouped range is wider when rows of a group are correlated (12 groups x 40 rows) | `tests/stats/test_bootstrap_grouped.py::test_grouped_range_wider_when_rows_within_group_correlated` | 5.2 to 5.9 times wider over 5 seeds, theory about 5.6 [at least 2] |
+| Grouped range is calibrated, ungrouped is not (300 datasets, 20 groups x 15 rows) | `tests/stats/test_bootstrap_grouped.py::test_grouped_range_is_calibrated_and_ungrouped_is_not` | 94.0% grouped [0.88 to 0.99], 52.7% ungrouped [below 0.75] |
+| Sign-flip p-values are uniform with no true gap (2,000 datasets each) | `tests/stats/test_permutation.py::test_p_value_uniform_under_null` | normal gaps: KS p 0.60, rejection rate 0.058; skewed gaps: KS p 0.52, rate 0.056 [KS p > 0.01, rate 0.035 to 0.065] |
+| Grouped sign-flip test is calibrated with group effects (500 datasets) | `tests/stats/test_permutation.py::test_grouped_null_calibrated_where_ungrouped_is_not` | rejection at 0.05: grouped 0.052 [0.02 to 0.09], ungrouped 0.552 [above 0.30] |
+| Benjamini-Hochberg keeps the false discovery rate (2,000 families of 20 metrics, 14 without a gap) | `tests/stats/test_multitest.py::test_bh_controls_false_discovery_rate_and_holm_family_wise_error` | BH 0.033 [at most 0.045], unadjusted 0.105; Holm any false win 0.041 [at most 0.062] |
+| Noise comparison: gap at 0.9 x noise is "within data noise" (1,000 datasets each) | `tests/stats/test_noise.py::test_simulation_*_gap_below_noise_is_within` | 99.6% Spearman-Brown, 99.9% error metric [at least 95%] |
+| Noise comparison: gap equal to the noise is rarely "beyond" | `tests/stats/test_noise.py::test_simulation_gap_equal_to_noise_is_rarely_beyond` | 2.3% Spearman-Brown, 3.5% error metric [at most 6%] |
+| Noise comparison: gap at 3 x noise is "beyond data noise" | `tests/stats/test_noise.py::test_simulation_power_gap_three_times_noise` | 100% for both [at least 90%] |
+| Harness plants the gap and the noise it promises | `tests/test_simulate.py` | mean gap within 4 standard errors; measured noise within 2% (20,000 perturbations) |
+
+The power check, the calibration check of the full verdict over many simulated datasets and the
+property-based (hypothesis) checks of SPEC section 5 are added by the next checklist items, using
+this harness.

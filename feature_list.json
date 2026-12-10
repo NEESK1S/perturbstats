@@ -150,7 +150,7 @@
     "verify": [
       "Harness is in src/perturbstats/simulate.py and documented"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "VAL-02",

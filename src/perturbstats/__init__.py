@@ -24,6 +24,7 @@ from perturbstats.metrics import (
     metric_info,
     resolve_directions,
 )
+from perturbstats.simulate import SimulatedScores, simulate_scores
 
 __version__: str = version("perturbstats")
 
@@ -36,6 +37,7 @@ __all__ = [
     "PairedScores",
     "PairingWarning",
     "SchemaError",
+    "SimulatedScores",
     "UnknownMetricError",
     "__version__",
     "metric_info",
@@ -43,4 +45,5 @@ __all__ = [
     "read_pair",
     "read_scores",
     "resolve_directions",
+    "simulate_scores",
 ]
