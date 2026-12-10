@@ -102,7 +102,7 @@
     "verify": [
       "Test shows the grouped range is wider than the ungrouped one when rows within a group are correlated"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-03",
