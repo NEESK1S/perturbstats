@@ -72,7 +72,7 @@
       "Unit test on the fixture",
       "Missing ceiling for some metrics is reported, not silently filled"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "IO-05",

@@ -4,6 +4,10 @@ The file layout is documented in ``docs/cell-eval-schema.md``: cell-eval's per-p
 ``results.csv`` is a wide table whose first column, ``perturbation``, holds the perturbation id,
 followed by one float column per metric. Rows must be joined on ``perturbation``, never on
 position, and a metric that errored in cell-eval is silently missing as a column.
+
+cell-eval's real-versus-real ``ceiling_results.csv`` has exactly the same layout; it holds the raw
+half-versus-half score of each perturbation (no Spearman-Brown correction, see section 9 of the
+schema document) and is read with :func:`read_ceiling`.
 """
 
 from __future__ import annotations
@@ -19,7 +23,16 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-__all__ = ["PairedScores", "PairingWarning", "SchemaError", "read_pair", "read_scores"]
+__all__ = [
+    "CeilingScores",
+    "CeilingWarning",
+    "PairedScores",
+    "PairingWarning",
+    "SchemaError",
+    "read_ceiling",
+    "read_pair",
+    "read_scores",
+]
 
 PERTURBATION_COLUMN = "perturbation"
 """Name of the perturbation id column in every cell-eval per-perturbation file."""
@@ -36,6 +49,10 @@ class SchemaError(ValueError):
 
 class PairingWarning(UserWarning):
     """Rows were dropped while pairing two score tables (perturbations present in only one)."""
+
+
+class CeilingWarning(UserWarning):
+    """The real-versus-real ceiling is missing for some metrics or perturbations of a pair."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -66,28 +83,13 @@ class PairedScores:
     b: npt.NDArray[np.float64]
 
     def __post_init__(self) -> None:
-        perturbations = tuple(self.perturbations)
-        metrics = tuple(self.metrics)
-        for kind, names in (("perturbation", perturbations), ("metric", metrics)):
-            if not all(isinstance(name, str) for name in names):
-                raise TypeError(f"every {kind} name must be a str")
-            if len(set(names)) != len(names):
-                raise ValueError(f"{kind} names must be unique")
+        perturbations = _validated_names(self.perturbations, "perturbation")
+        metrics = _validated_names(self.metrics, "metric")
         expected = (len(perturbations), len(metrics))
-        arrays: dict[str, npt.NDArray[np.float64]] = {}
-        for field_name in ("a", "b"):
-            array = np.array(getattr(self, field_name), dtype=np.float64, copy=True)
-            if array.shape != expected:
-                raise ValueError(
-                    f"{field_name} has shape {array.shape}, expected {expected} "
-                    "(n_perturbations, n_metrics)"
-                )
-            array.setflags(write=False)
-            arrays[field_name] = array
         object.__setattr__(self, "perturbations", perturbations)
         object.__setattr__(self, "metrics", metrics)
-        object.__setattr__(self, "a", arrays["a"])
-        object.__setattr__(self, "b", arrays["b"])
+        object.__setattr__(self, "a", _frozen_array(self.a, "a", expected))
+        object.__setattr__(self, "b", _frozen_array(self.b, "b", expected))
 
     @property
     def n_perturbations(self) -> int:
@@ -128,6 +130,85 @@ class PairedScores:
             and self.metrics == other.metrics
             and bool(np.array_equal(self.a, other.a, equal_nan=True))
             and bool(np.array_equal(self.b, other.b, equal_nan=True))
+        )
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True, eq=False)
+class CeilingScores:
+    """Real-versus-real ceiling scores aligned to the perturbations and metrics of a pair.
+
+    Parameters
+    ----------
+    perturbations : tuple of str
+        Perturbation ids; row ``i`` of ``values`` belongs to ``perturbations[i]``.
+    metrics : tuple of str
+        Metric names; column ``j`` of ``values`` belongs to ``metrics[j]``.
+    values : numpy.ndarray of float64, shape (n_perturbations, n_metrics)
+        cell-eval's raw half-versus-half score per perturbation and metric, as written in
+        ``ceiling_results.csv`` (no Spearman-Brown correction, no aggregation). NaN where there
+        is no ceiling value: the metric or the perturbation is absent from the ceiling file, or
+        cell-eval wrote no value.
+
+    Notes
+    -----
+    The array is copied on construction and made read-only. Two instances compare equal when
+    their ids, metric names and values are equal (NaN equal to NaN).
+    """
+
+    perturbations: tuple[str, ...]
+    metrics: tuple[str, ...]
+    values: npt.NDArray[np.float64]
+
+    def __post_init__(self) -> None:
+        perturbations = _validated_names(self.perturbations, "perturbation")
+        metrics = _validated_names(self.metrics, "metric")
+        expected = (len(perturbations), len(metrics))
+        object.__setattr__(self, "perturbations", perturbations)
+        object.__setattr__(self, "metrics", metrics)
+        object.__setattr__(self, "values", _frozen_array(self.values, "values", expected))
+
+    @property
+    def n_available(self) -> dict[str, int]:
+        """Per metric (in metric order), the number of perturbations with a finite ceiling."""
+        counts = np.isfinite(self.values).sum(axis=0)
+        return {metric: int(count) for metric, count in zip(self.metrics, counts, strict=True)}
+
+    @property
+    def missing_metrics(self) -> tuple[str, ...]:
+        """Metrics without any ceiling value (their column is entirely NaN), in metric order."""
+        return tuple(metric for metric, count in self.n_available.items() if count == 0)
+
+    def coverage(self) -> pd.DataFrame:
+        """Return how much of each metric has a ceiling.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per metric, in metric order, with columns ``metric``, ``n_perturbations``
+            (number of paired perturbations), ``n_with_ceiling`` (perturbations with a finite
+            ceiling value) and ``has_ceiling`` (bool, at least one such perturbation).
+        """
+        available = self.n_available
+        n_with = np.array([available[m] for m in self.metrics], dtype=np.int64)
+        table: pd.DataFrame = pd.DataFrame(
+            {
+                "metric": np.array(self.metrics, dtype=object),
+                "n_perturbations": np.full(len(self.metrics), len(self.perturbations), np.int64),
+                "n_with_ceiling": n_with,
+                "has_ceiling": n_with > 0,
+            }
+        )
+        return table
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, CeilingScores):
+            return NotImplemented
+        return (
+            self.perturbations == other.perturbations
+            and self.metrics == other.metrics
+            and bool(np.array_equal(self.values, other.values, equal_nan=True))
         )
 
     __hash__ = None  # type: ignore[assignment]
@@ -232,9 +313,132 @@ def read_pair(a: ScoreSource, b: ScoreSource) -> PairedScores:
     )
 
 
+def read_ceiling(source: ScoreSource, pair: PairedScores) -> CeilingScores:
+    """Read cell-eval's real-versus-real ceiling and align it to a pair of models' scores.
+
+    Parameters
+    ----------
+    source : str, os.PathLike or pandas.DataFrame
+        cell-eval's ``ceiling_results.csv`` (same layout as ``results.csv``; see
+        :func:`read_scores`). Not ``agg_ceiling_results.csv``, which has no per-perturbation
+        rows.
+    pair : PairedScores
+        The paired model scores, e.g. from :func:`read_pair`. The ceiling is aligned to its
+        perturbations (rows) and metrics (columns) by id and by name, never by position.
+
+    Returns
+    -------
+    CeilingScores
+        The raw per-perturbation half-versus-half scores, exactly as written (no Spearman-Brown
+        correction, no aggregation), with the pair's perturbations and metrics in the pair's
+        order. A pair metric without a column in the ceiling file, and a paired perturbation
+        without a row in it (cell-eval drops perturbations with fewer than 2 cells from the
+        ceiling), are NaN; nothing is filled. Metrics and perturbations of the ceiling file that
+        are not in the pair are ignored.
+
+    Raises
+    ------
+    SchemaError
+        If the ceiling table is malformed (see :func:`read_scores`), or shares no perturbation
+        or no metric with the pair (it is then almost certainly the wrong file).
+
+    Warns
+    -----
+    CeilingWarning
+        Once, if any ceiling value is missing: the message says which metrics have no ceiling at
+        all, how many have a ceiling for only some perturbations, and how many paired
+        perturbations have no ceiling row.
+    """
+    label = f"ceiling ({_describe(source)})"
+    scores = _read_scores(source, label)
+
+    ceiling_ids = set(scores.index)
+    ceiling_metrics = set(scores.columns)
+    if not any(p in ceiling_ids for p in pair.perturbations):
+        raise SchemaError(
+            f"{label}: no perturbation of the ceiling file is among the "
+            f"{pair.n_perturbations} paired perturbations (the ceiling file has "
+            f"{len(ceiling_ids)}, e.g. {_first(sorted(ceiling_ids))}); is it the ceiling of "
+            "another dataset?"
+        )
+    if not any(m in ceiling_metrics for m in pair.metrics):
+        raise SchemaError(
+            f"{label}: no metric column of the ceiling file is among the {pair.n_metrics} "
+            f"metrics of the pair (the ceiling file has {_first(list(scores.columns))}); is it "
+            "the right file?"
+        )
+
+    aligned = scores.reindex(index=list(pair.perturbations), columns=list(pair.metrics))
+    ceiling = CeilingScores(
+        perturbations=pair.perturbations,
+        metrics=pair.metrics,
+        values=aligned.to_numpy(dtype=np.float64, na_value=np.nan),
+    )
+
+    message = _ceiling_gaps(ceiling, [p for p in pair.perturbations if p not in ceiling_ids])
+    if message:
+        warnings.warn(f"{label}: {message}", CeilingWarning, stacklevel=2)
+    return ceiling
+
+
 # --------------------------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------------------------
+
+
+def _validated_names(names: tuple[str, ...], kind: str) -> tuple[str, ...]:
+    result = tuple(names)
+    if not all(isinstance(name, str) for name in result):
+        raise TypeError(f"every {kind} name must be a str")
+    if len(set(result)) != len(result):
+        raise ValueError(f"{kind} names must be unique")
+    return result
+
+
+def _frozen_array(
+    values: npt.ArrayLike, field_name: str, expected: tuple[int, int]
+) -> npt.NDArray[np.float64]:
+    array = np.array(values, dtype=np.float64, copy=True)
+    if array.shape != expected:
+        raise ValueError(
+            f"{field_name} has shape {array.shape}, expected {expected} "
+            "(n_perturbations, n_metrics)"
+        )
+    array.setflags(write=False)
+    return array
+
+
+def _ceiling_gaps(ceiling: CeilingScores, rows_absent: list[str]) -> str:
+    """Describe what is missing from an aligned ceiling; an empty string if nothing is."""
+    n_metrics = len(ceiling.metrics)
+    n_perturbations = len(ceiling.perturbations)
+    available = ceiling.n_available
+    missing = list(ceiling.missing_metrics)
+    # A metric is "partial" when it lacks a value in a row that exists; rows absent from the
+    # file are reported separately and must not make every metric look partial.
+    n_rows_present = n_perturbations - len(rows_absent)
+    n_partial = sum(1 for count in available.values() if 0 < count < n_rows_present)
+
+    parts: list[str] = []
+    if missing:
+        verb = "has" if len(missing) == 1 else "have"
+        parts.append(
+            f"{len(missing)} of {n_metrics} metrics {verb} no ceiling at all: {_first(missing)}."
+        )
+    if n_partial:
+        noun, verb = ("metric", "has") if n_partial == 1 else ("metrics", "have")
+        parts.append(f"{n_partial} {noun} {verb} a ceiling for only some perturbations.")
+    if rows_absent:
+        verb = "has" if len(rows_absent) == 1 else "have"
+        parts.append(
+            f"{len(rows_absent)} of {n_perturbations} paired perturbations {verb} no ceiling "
+            f"row ({_first(rows_absent)}); cell-eval leaves out perturbations with fewer than "
+            "2 cells."
+        )
+    if not parts:
+        return ""
+    parts.append("The noise comparison is unavailable for metrics without a ceiling.")
+    return " ".join(parts)
 
 
 def _describe(source: ScoreSource) -> str:

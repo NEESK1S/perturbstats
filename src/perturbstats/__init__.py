@@ -6,7 +6,16 @@ multiple-testing-adjusted verdicts and a comparison to the noise in the real dat
 
 from importlib.metadata import version
 
-from perturbstats.io import PairedScores, PairingWarning, SchemaError, read_pair, read_scores
+from perturbstats.io import (
+    CeilingScores,
+    CeilingWarning,
+    PairedScores,
+    PairingWarning,
+    SchemaError,
+    read_ceiling,
+    read_pair,
+    read_scores,
+)
 from perturbstats.metrics import (
     METRICS,
     Direction,
@@ -20,6 +29,8 @@ __version__: str = version("perturbstats")
 
 __all__ = [
     "METRICS",
+    "CeilingScores",
+    "CeilingWarning",
     "Direction",
     "MetricInfo",
     "PairedScores",
@@ -28,6 +39,7 @@ __all__ = [
     "UnknownMetricError",
     "__version__",
     "metric_info",
+    "read_ceiling",
     "read_pair",
     "read_scores",
     "resolve_directions",
