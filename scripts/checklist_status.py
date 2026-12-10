@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Print how many checklist items pass and which one is next."""
+
 import json
 from pathlib import Path
 

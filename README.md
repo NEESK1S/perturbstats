@@ -4,4 +4,13 @@ There are now dozens of public models that predict how cells respond to a pertur
 
 Status: under development, v0.1 not released.
 
+## Development
+
+```bash
+uv run ruff check .          # lint
+uv run ruff format --check . # formatting
+uv run mypy src              # type check (strict)
+uv run pre-commit install    # run the same checks on every commit
+```
+
 Licence: MIT (see [LICENSE](LICENSE)).

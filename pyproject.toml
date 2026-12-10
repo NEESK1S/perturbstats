@@ -23,8 +23,12 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "mypy>=2.4.1",
+    "pandas-stubs>=2.3.3.260113",
+    "pre-commit>=4.6.2",
     "pytest>=8",
     "pytest-cov",
+    "ruff>=0.17.6",
 ]
 
 [build-system]
@@ -36,3 +40,19 @@ packages = ["src/perturbstats"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+# SPEC.md is the agreed specification; ruff must not reformat its code blocks.
+extend-exclude = ["SPEC.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "NPY", "PD"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+files = ["src"]
