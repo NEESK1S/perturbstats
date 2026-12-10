@@ -8,7 +8,7 @@
       "`uv run python -c 'import perturbstats'` prints no error",
       "LICENSE file is MIT with Jimmy's name"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "SETUP-02",

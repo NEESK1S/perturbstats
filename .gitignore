@@ -7,3 +7,10 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 dist/
+.coverage
+htmlcov/
+site/
+*.egg-info/
+build/
+.hypothesis/
+.ipynb_checkpoints/

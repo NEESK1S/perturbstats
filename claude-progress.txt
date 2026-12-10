@@ -1,3 +1,4 @@
 # perturbstats progress log
 # Newest entries at the bottom. A line starting WAITING_FOR_JIMMY: means the session is paused for him.
 2026-12-09 SETUP: spec, checklist (31 items), CLAUDE.md, stop hook and init.sh drafted with Jimmy. No code yet. Next: SETUP-01.
+2026-12-10 SETUP-01: skeleton added (pyproject with hatchling, src/perturbstats, uv.lock, MIT LICENSE, README stub, .gitignore extended, one import test). Verified: uv sync + import + pytest on a clean copy of the tree; LICENSE is MIT, Po-Kuan Lee. Note: working on main as CLAUDE.md says (session default branch was claude/lucid-bohr-kkqk4c). Next: SETUP-02.
