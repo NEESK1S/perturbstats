@@ -7,8 +7,13 @@ package.
   any model's predicted mean responses into cells that cell-eval reads (checklist item NORM-01).
   One self-contained file (numpy, pandas, scipy, anndata only) because the Colab notebooks embed
   its source. Tests: `tests/showcase/test_baselines.py`.
-- Later: the cell-eval score tables returned from the Colab runs, and the perturbstats reports
-  made from them.
+- `run_showcase.py`: reads the score zip a Colab notebook returns (`notebooks/`), checks it
+  (layout, manifest, SHA-256 of every CSV, same perturbations everywhere; smoke-test zips are
+  refused unless `--allow-smoke`, and their output may never go under `showcase/`) and runs
+  `perturbstats compare` for GEARS against each baseline:
+  `python showcase/run_showcase.py norman --zip showcase/norman/norman_scores.zip --out showcase/norman`.
+  Tests: `tests/showcase/test_run_showcase.py`.
+- Later: `norman/` with the returned zip and the perturbstats reports made from it.
 
 No raw data and no `.h5ad` files live here (or anywhere in the repository): the notebooks
 download the data themselves, and only derived score tables are committed.
