@@ -30,7 +30,7 @@
       "After pushing, the latest CI run on main is green, checked with whatever GitHub access the session has (gh api or a GitHub tool)",
       "If the session cannot read CI results at all, run the suite locally on Python 3.10, 3.11 and 3.12 with `uv run --python 3.1x pytest`, record that in claude-progress.txt, and count this item as passing; do not stop for Jimmy over it"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "IO-01",
