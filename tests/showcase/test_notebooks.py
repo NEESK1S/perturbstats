@@ -277,3 +277,83 @@ def test_no_local_paths_tokens_or_email_addresses() -> None:
         r"(?i)(api[_-]?key|secret|password|token)\s*=\s*['\"]",
     ):
         assert not re.search(pattern, text), pattern
+
+
+# ---------------------------------------------------------------------------------------------
+# Memory (the free Colab runtime), resuming after a crash, the developers' rehearsal
+
+
+def test_rehearsal_switch_is_off_by_default_and_cpu_only(notebook: dict[str, Any]) -> None:
+    text = _source(_code_cells(notebook)[0])
+    assert 'REHEARSAL = os.environ.get("PERTURBSTATS_REHEARSAL") == "1" and not SMOKE_TEST' in text
+    assert "MIN_RAM_GB = 4 if SMOKE_TEST else 12" in text  # accepts the free 12.7 GiB runtime
+    assert 'DEVICE = "cpu" if CPU_RUN else "cuda"' in text
+    assert "MAX_TRAIN_BATCHES = 20 if REHEARSAL else None" in text
+    assert "EPOCHS = 1 if CPU_RUN else 20" in text
+
+
+def test_no_high_ram_advice() -> None:
+    for path in (NOTEBOOK, REPO / "notebooks" / "README.md"):
+        text = path.read_text(encoding="utf-8")
+        assert "High-RAM" not in text and "high-RAM" not in text, path
+
+
+def test_heavy_steps_check_memory_first(notebook: dict[str, Any]) -> None:
+    needs = {
+        "data-and-split": 'NEEDED_GIB["data"]',
+        "train-gears": 'NEEDED_GIB["train"]',
+        "predictions": 'NEEDED_GIB["predictions"]',
+        "cell-eval": 'NEEDED_GIB["cell-eval"]',
+    }
+    for cell_id, key in needs.items():
+        text = _source(_cell(notebook, cell_id))
+        assert f"need_memory({key}" in text, cell_id
+        assert "step_begins(" in text and "step_ends(" in text, cell_id
+    first = _source(_code_cells(notebook)[0])
+    assert "MemAvailable" in first and "memory_log.txt" in first
+    assert "Run all again: finished steps are kept on disk and skipped" in first
+
+
+def test_run_files_are_keyed_on_the_settings_and_written_atomically(
+    notebook: dict[str, Any],
+) -> None:
+    first = _source(_code_cells(notebook)[0])
+    assert 'RUN_DIR = WORK / f"run_{RUN_KEY}"' in first
+    for name in ("H5AD_DIR", "CELL_EVAL_DIR", "LOG_DIR"):
+        assert f"{name} = RUN_DIR / " in first
+    for key in ('"smoke_test": SMOKE_TEST', '"rehearsal": REHEARSAL', '"seed": SEED'):
+        assert key in first
+    for cell_id in ("gears-lean", "train-gears", "predictions", "cell-eval", "zip"):
+        assert "os.replace(" in _source(_cell(notebook, cell_id)), cell_id
+    assert "RESUMED_STEPS.append(" in _source(_cell(notebook, "train-gears"))
+    assert "RESUMED_STEPS.append(" in _source(_cell(notebook, "predictions"))
+    assert "RESUMED_STEPS.append(" in _source(_cell(notebook, "cell-eval"))
+
+
+def test_training_loop_is_gears_own_with_a_checkpoint(notebook: dict[str, Any]) -> None:
+    text = _source(_cell(notebook, "train-gears"))
+    assert "``GEARS.train`` of cell-gears 0.1.2 (gears/gears.py), line for line" in text
+    for state in ('"model"', '"best_model"', '"optimizer"', '"scheduler"', '"min_val"', '"rng"'):
+        assert state in text
+    assert 'if val_metrics["mse_de"] < min_val:' in text  # GEARS's choice of the kept model
+    assert "StepLR(optimizer, step_size=1, gamma=0.5)" in text
+    assert "clip_grad_value_(self.model.parameters(), clip_value=1.0)" in text
+    lean = _source(_cell(notebook, "gears-lean"))
+    assert "class LeanPertData(PertData):" in lean
+    assert "rng.randint(0, len(ctrl_rows), 1)" in lean  # GEARS's draw, one per cell
+    assert "drop_last=True" in lean
+
+
+def test_manifest_records_memory_settings_and_resumed_steps(notebook: dict[str, Any]) -> None:
+    text = _source(_cell(notebook, "zip"))
+    for key in (
+        '"rehearsal": REHEARSAL',
+        '"memory": {',
+        '"lazy_cell_graphs": True',
+        '"control_pairing_seed": SEED',
+        '"train_evaluation_cells": "all"',
+        '"max_cells_per_condition": None',
+        '"max_train_batches_per_epoch": MAX_TRAIN_BATCHES',
+        '"resumed_steps": RESUMED_STEPS',
+    ):
+        assert key in text, key

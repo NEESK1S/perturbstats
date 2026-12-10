@@ -93,6 +93,9 @@ DEFAULT_MAX_CELLS = 300
 _CHUNK_ROWS = 10_000
 """Cells per block when summing expression, so a large matrix is never copied whole."""
 
+_CHUNK_VALUES = 2**24
+"""Values per block when checking a matrix for cell-eval (128 MiB as float64)."""
+
 # cell-eval 0.8.2, utils.guess_is_lognorm: fractional-part threshold and log1p maximum.
 _CELL_EVAL_FRACTION_EPS = 1e-3
 _CELL_EVAL_MAX_LOG1P = 15.0
@@ -450,14 +453,18 @@ def predictions_to_anndata(
     ctrl_x = _dense_rows(_matrix(control_cells, None), slice(None), np.float32)
     ctrl_names = np.asarray(control_cells.obs_names.astype(str), dtype=object)
     rng = np.random.default_rng(seed)
-    blocks = [ctrl_x]
+    # Filled block by block (one copy of the output in memory, not two as with np.vstack).
+    x = np.empty((n_ctrl + sum(counts), ctrl_x.shape[1]), dtype=np.float32)
+    x[:n_ctrl] = ctrl_x
+    row = n_ctrl
     obs_labels: list[str] = [control] * n_ctrl
     sources: list[NDArray[Any]] = [ctrl_names]
     names: list[str] = [f"{control}_{k}" for k in range(n_ctrl)]
     for i, (label, k) in enumerate(zip(labels, counts, strict=True)):
         idx = rng.integers(0, n_ctrl, size=k)
         cells = ctrl_x[idx].astype(np.float64) + deltas[i][None, :]
-        blocks.append(np.maximum(cells, clip_min).astype(np.float32))
+        x[row : row + k] = np.maximum(cells, clip_min).astype(np.float32)
+        row += k
         obs_labels.extend([label] * k)
         sources.append(ctrl_names[idx])
         names.extend(f"{label}_{j}" for j in range(k))
@@ -471,7 +478,7 @@ def predictions_to_anndata(
         index=pd.Index(names),
     )
     var = pd.DataFrame(index=genes.copy())
-    return ad.AnnData(X=np.vstack(blocks), obs=obs, var=var)
+    return ad.AnnData(X=x, obs=obs, var=var)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -479,15 +486,23 @@ def predictions_to_anndata(
 
 
 def _reads_as_lognorm(x: Any) -> tuple[bool, float, float]:
-    """cell-eval 0.8.2's ``guess_is_lognorm`` decision, plus min and max of the values."""
-    values = x.data if sp.issparse(x) else np.asarray(x)
-    values = np.asarray(values, dtype=np.float64)
+    """cell-eval 0.8.2's ``guess_is_lognorm`` decision, plus min and max of the values.
+
+    The values are read in blocks of ``_CHUNK_VALUES`` (as float64), so a large dense matrix is
+    never copied whole; the result is the same as for all values at once."""
+    values = (x.data if sp.issparse(x) else np.asarray(x)).reshape(-1)
     if values.size == 0:
         return False, 0.0, 0.0
-    frac = np.modf(values)[0]
-    has_decimals = bool(np.any(frac > _CELL_EVAL_FRACTION_EPS))
-    lo = float(np.min(values))
-    hi = float(np.max(values))
+    has_decimals = False
+    lows: list[float] = []
+    highs: list[float] = []
+    for start in range(0, values.size, _CHUNK_VALUES):
+        block = np.asarray(values[start : start + _CHUNK_VALUES], dtype=np.float64)
+        has_decimals = has_decimals or bool(np.any(np.modf(block)[0] > _CELL_EVAL_FRACTION_EPS))
+        lows.append(float(np.min(block)))
+        highs.append(float(np.max(block)))
+    lo = float(np.min(lows))
+    hi = float(np.max(highs))
     if sp.issparse(x) and x.nnz < x.shape[0] * x.shape[1]:
         lo, hi = min(lo, 0.0), max(hi, 0.0)
     return has_decimals, lo, hi

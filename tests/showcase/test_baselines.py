@@ -563,6 +563,26 @@ def test_validate_mirrors_cell_eval_lognorm_guess() -> None:
     assert (lognorm, lo, hi) == (True, 0.0, 3.5)
 
 
+def test_lognorm_guess_in_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reading the values in blocks gives the same answer as reading them at once, wherever
+    the one fractional value, the minimum and the maximum sit."""
+    rng = np.random.default_rng(3)
+    base = rng.integers(0, 9, size=(13, 11)).astype(np.float32)
+    cases = []
+    for flat in (0, 57, 142):
+        x = base.copy()
+        x.flat[flat] = 2.5
+        x.flat[(flat + 31) % x.size] = -1.0
+        x.flat[(flat + 77) % x.size] = 14.0
+        cases += [x, sp.csr_matrix(x)]
+    cases += [base, sp.csr_matrix(base)]
+    whole = [baselines._reads_as_lognorm(x) for x in cases]
+    for size in (1, 7, 64):
+        monkeypatch.setattr(baselines, "_CHUNK_VALUES", size)
+        assert [baselines._reads_as_lognorm(x) for x in cases] == whole
+    assert [w[0] for w in whole] == [True] * 6 + [False, False]
+
+
 # ---------------------------------------------------------------------------------------------
 # run_baselines
 

@@ -11,15 +11,16 @@ SHA-256 of every CSV. This script:
 
 1. checks the zip: exactly the files of ``ZIP_FILES``; the manifest's ``schema_version`` and
    ``dataset``; the SHA-256 of every CSV against the manifest; the same perturbations in the
-   three models' ``results.csv`` and in the ceiling; it refuses a smoke-test zip unless
-   ``--allow-smoke`` is given, and never writes smoke-test output under the repository's
-   ``showcase/`` folder;
+   three models' ``results.csv`` and in the ceiling; it refuses a smoke-test or rehearsal zip
+   (a developer's test run of the notebook) unless ``--allow-smoke`` is given, and never writes
+   their output under the repository's ``showcase/`` folder;
 2. runs ``perturbstats compare`` (the command line, so the files are exactly what it writes)
    for GEARS against each baseline, A = GEARS, with the ceiling, default settings and seed 0:
    ``<out>/gears_vs_mean/`` and ``<out>/gears_vs_linear/``, each with ``table.csv``,
    ``summary.md`` and ``forest.png``;
 3. writes ``<out>/README.md``: what was compared, the facts from the manifest (split, epochs,
-   versions, date) and both comparisons' verdict and noise count lines.
+   versions, date, how GEARS was fitted into the free Colab memory and which steps a resumed
+   run reused) and both comparisons' verdict and noise count lines.
 
 Exit codes: 0 on success, 2 when the zip is refused or a comparison fails (one ``error: ...``
 line on stderr; nothing is written for a refused zip).
@@ -168,6 +169,18 @@ def check_zip(path: Path, *, dataset: str, allow_smoke: bool) -> CheckedZip:
             "nothing. Run the notebook with SMOKE_TEST = False in Colab, or pass --allow-smoke "
             "to test this script with it (output outside showcase/ only)."
         )
+    rehearsal = manifest.get("rehearsal", False)  # zips from before the key: not a rehearsal
+    if not isinstance(rehearsal, bool):
+        raise ShowcaseError("manifest.json: rehearsal is not true/false")
+    if rehearsal and not allow_smoke:
+        raise ShowcaseError(
+            "this zip comes from a rehearsal run (full data on CPU, GEARS trained on a few "
+            "batches only): its GEARS scores mean nothing. Run the notebook in Colab, or pass "
+            "--allow-smoke to test this script with it (output outside showcase/ only)."
+        )
+    for key, kind in (("memory", dict), ("resumed_steps", list)):
+        if key in manifest and not isinstance(manifest[key], kind):
+            raise ShowcaseError(f"manifest.json: {key} is not a JSON {kind.__name__}")
 
     checksums = manifest.get("sha256")
     if not isinstance(checksums, dict) or sorted(checksums) != sorted(CSV_FILES):
@@ -247,6 +260,41 @@ def _fact(manifest: Mapping[str, Any], *keys: str) -> Any:
     return value
 
 
+def _memory_lines(manifest: Mapping[str, Any]) -> list[str]:
+    """The memory-related settings and resumed steps, with the class of their effect on the
+    results (notebooks/README.md: A none, B random streams only, C the training data)."""
+    memory = manifest.get("memory")
+    if not isinstance(memory, Mapping):
+        return ["- Not recorded (a zip from a notebook version before these settings)."]
+    lazy = memory.get("lazy_cell_graphs")
+    batches = memory.get("max_train_batches_per_epoch", "not recorded")
+    cap = memory.get("max_cells_per_condition", "not recorded")
+    lines = [
+        "- GEARS cell graphs: "
+        + (
+            "built when needed, each perturbed cell paired with a control cell drawn as GEARS "
+            f"draws it, seed {_fact(memory, 'control_pairing_seed')} (class B: only the random "
+            "draw differs from GEARS's own run)"
+            if lazy is True
+            else "GEARS's own (all built up front)"
+            if lazy is False
+            else "not recorded"
+        ),
+        f"- Training metrics per epoch computed on: {_fact(memory, 'train_evaluation_cells')} "
+        "cells (a subsample would be class B)",
+        f"- Cap on training cells per condition (class C): {'none' if cap is None else cap}",
+        "- Training batches per epoch: "
+        + ("all" if batches is None else f"{batches} (rehearsal only)"),
+    ]
+    resumed = manifest.get("resumed_steps")
+    if isinstance(resumed, list):
+        lines.append(
+            "- Results reused from an earlier, interrupted session: "
+            + ("; ".join(str(step) for step in resumed) if resumed else "none")
+        )
+    return lines
+
+
 def _readme(
     name: str,
     manifest: Mapping[str, Any],
@@ -267,6 +315,12 @@ def _readme(
         lines += [
             "**Smoke test:** these scores come from a tiny subset of the data and one epoch on "
             "CPU. They only show that the pipeline runs; they say nothing about the models.",
+            "",
+        ]
+    if manifest.get("rehearsal"):
+        lines += [
+            "**Rehearsal:** GEARS was trained on a few batches only (full data, on CPU), to test "
+            "the notebook's memory use. These scores say nothing about GEARS.",
             "",
         ]
     lines += [
@@ -304,6 +358,10 @@ def _readme(
             else "not recorded"
         ),
         "",
+        "## How GEARS fitted into the free Colab memory (from manifest.json)",
+        "",
+        *_memory_lines(manifest),
+        "",
     ]
     return "\n".join(lines)
 
@@ -313,10 +371,11 @@ def run(name: str, zip_path: Path, out: Path, *, allow_smoke: bool) -> list[Path
     if name not in DATASETS:
         raise ShowcaseError(f"unknown showcase {name!r}; known: {', '.join(DATASETS)}")
     checked = check_zip(zip_path, dataset=DATASETS[name]["dataset"], allow_smoke=allow_smoke)
-    if checked.manifest["smoke_test"] and _is_within(out, SHOWCASE_DIR):
+    test_run = checked.manifest["smoke_test"] or checked.manifest.get("rehearsal", False)
+    if test_run and _is_within(out, SHOWCASE_DIR):
         raise ShowcaseError(
-            f"--out {out} is inside {SHOWCASE_DIR}: smoke-test results must never be written "
-            "into the repository's showcase folder; choose a folder outside it"
+            f"--out {out} is inside {SHOWCASE_DIR}: smoke-test and rehearsal results must never "
+            "be written into the repository's showcase folder; choose a folder outside it"
         )
     if out.exists() and not out.is_dir():
         raise ShowcaseError(f"--out {out}: exists and is not a directory")

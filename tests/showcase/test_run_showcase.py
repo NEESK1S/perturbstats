@@ -46,6 +46,7 @@ def build_zip(
     path: Path,
     *,
     smoke: bool = False,
+    rehearsal: bool = False,
     tables: dict[str, pd.DataFrame] | None = None,
     manifest_changes: dict[str, Any] | None = None,
     corrupt: str | None = None,
@@ -66,6 +67,7 @@ def build_zip(
         "schema_version": SCHEMA_VERSION,
         "dataset": "norman2019",
         "smoke_test": smoke,
+        "rehearsal": rehearsal,
         "created": "2026-12-10T00:00:00+00:00",
         "split": {"name": "simulation", "seed": 1},
         "gears": {"epochs": 20, "hidden_size": 64, "lr": 0.001, "batch_size": 32},
@@ -74,6 +76,17 @@ def build_zip(
         "test_perturbations": sorted(tables["gears/results.csv"]["perturbation"]),
         "counts": {"cells": 1000, "genes": 50},
         "versions": {"cell-eval": "0.8.2", "cell-gears": "0.1.2"},
+        "memory": {
+            "counts_layer_loaded": False,
+            "lazy_cell_graphs": True,
+            "control_pairing_seed": 0,
+            "train_evaluation_cells": "all",
+            "gears_test_evaluation": False,
+            "max_cells_per_condition": None,
+            "max_train_batches_per_epoch": 20 if rehearsal else None,
+            "peak_gib": {"step 4": 2.5},
+        },
+        "resumed_steps": [],
         "sha256": {name: hashlib.sha256(files[name]).hexdigest() for name in CSV_FILES},
     }
     manifest.update(manifest_changes or {})
@@ -115,6 +128,13 @@ def test_happy_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "`simulation` split, seed 1" in readme
     assert "20 epochs" in readme
     assert "Smoke test" not in readme
+    assert "Rehearsal" not in readme
+    assert "- GEARS cell graphs: built when needed" in readme
+    assert "seed 0 (class B" in readme
+    assert "- Cap on training cells per condition (class C): none" in readme
+    assert "- Training batches per epoch: all" in readme
+    assert "- Training metrics per epoch computed on: all cells" in readme
+    assert "- Results reused from an earlier, interrupted session: none" in readme
 
     # The files are exactly what the perturbstats command line writes for the same input.
     cli_out = tmp_path / "cli"
@@ -211,6 +231,9 @@ def test_mismatched_perturbations(tmp_path: Path, capsys: pytest.CaptureFixture[
         ({"dataset": "parse_pbmc"}, "dataset 'parse_pbmc', expected 'norman2019'"),
         ({"smoke_test": "yes"}, "smoke_test is missing"),
         ({"sha256": {}}, "'sha256' must list exactly the CSV files"),
+        ({"rehearsal": "no"}, "rehearsal is not true/false"),
+        ({"memory": ["lazy"]}, "memory is not a JSON dict"),
+        ({"resumed_steps": "4"}, "resumed_steps is not a JSON list"),
     ],
 )
 def test_bad_manifest(
@@ -262,3 +285,56 @@ def test_smoke_output_never_under_showcase(
     after = sorted(p for p in SHOWCASE_DIR.rglob("*") if "__pycache__" not in p.parts)
     assert after == before
     assert out.exists() == existed
+
+
+def test_resumed_steps_and_an_old_manifest_in_the_readme(tmp_path: Path) -> None:
+    resumed = ["4: training continued from the checkpoint after epoch 7"]
+    zip_path = build_zip(tmp_path / "a.zip", manifest_changes={"resumed_steps": resumed})
+    run_showcase.run("norman", zip_path, tmp_path / "a", allow_smoke=False)
+    readme = (tmp_path / "a" / "README.md").read_text(encoding="utf-8")
+    assert "interrupted session: 4: training continued from the checkpoint after epoch 7" in readme
+    # A zip of the notebook before these keys existed: read, and said to be not recorded.
+    old = build_zip(tmp_path / "old.zip")
+    with zipfile.ZipFile(old) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    for key in ("rehearsal", "memory", "resumed_steps"):
+        del manifest[key]
+    files["manifest.json"] = json.dumps(manifest).encode("utf-8")
+    with zipfile.ZipFile(old, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    run_showcase.run("norman", old, tmp_path / "old", allow_smoke=False)
+    readme = (tmp_path / "old" / "README.md").read_text(encoding="utf-8")
+    assert "- Not recorded (a zip from a notebook version before these settings)." in readme
+
+
+def test_rehearsal_zip_refused_without_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zip_path = build_zip(tmp_path / "scores.zip", rehearsal=True)
+    out = tmp_path / "report"
+    assert run_showcase.main(["norman", "--zip", str(zip_path), "--out", str(out)]) == 2
+    message = _error(capsys)
+    assert "rehearsal run" in message
+    assert "--allow-smoke" in message
+    assert not out.exists()
+
+
+def test_rehearsal_zip_allowed_with_flag_never_under_showcase(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zip_path = build_zip(tmp_path / "scores.zip", rehearsal=True)
+    out = tmp_path / "report"
+    code = run_showcase.main(["norman", "--zip", str(zip_path), "--out", str(out), "--allow-smoke"])
+    assert code == 0, _error(capsys)
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "**Rehearsal:**" in readme
+    assert "- Training batches per epoch: 20 (rehearsal only)" in readme
+    before = sorted(p for p in SHOWCASE_DIR.rglob("*") if "__pycache__" not in p.parts)
+    inside = SHOWCASE_DIR / "norman" / "rehearsal_report"
+    args = ["norman", "--zip", str(zip_path), "--out", str(inside), "--allow-smoke"]
+    assert run_showcase.main(args) == 2
+    assert "must never be written into the repository's showcase folder" in _error(capsys)
+    after = sorted(p for p in SHOWCASE_DIR.rglob("*") if "__pycache__" not in p.parts)
+    assert after == before
