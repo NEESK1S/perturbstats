@@ -186,7 +186,7 @@
     "verify": [
       "`uv run pytest --cov=perturbstats.stats` reports >= 90%"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "API-01",

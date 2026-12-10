@@ -45,7 +45,10 @@ packages = ["src/perturbstats"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
 # -n auto: run tests in parallel (pytest-xdist); the simulation checks dominate the run time.
-addopts = "--doctest-modules -n auto"
+# -p numpy -p pandas: load both before pytest-cov starts. Given a module name such as
+# --cov=perturbstats.stats, coverage imports the package to find it and then rolls sys.modules
+# back, and NumPy cannot be imported twice in one process; pre-loading keeps it in place.
+addopts = "--doctest-modules -n auto -p numpy -p pandas"
 
 [tool.ruff]
 line-length = 100
