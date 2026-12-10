@@ -252,7 +252,7 @@
       "Before handing off, the notebook runs end to end on CPU in this session in a smoke-test mode (tiny subset of Norman, 1 epoch, few perturbations) and produces a zip in the expected layout; the smoke-test flag defaults to off",
       "Notebook is committed; then append 'WAITING_FOR_JIMMY: run notebooks/norman_gears.ipynb in Colab and put the zip in showcase/norman/' to claude-progress.txt"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "NORM-03",
