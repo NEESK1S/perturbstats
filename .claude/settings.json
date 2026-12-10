@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-check.sh" }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(uv publish:*)",
+      "Bash(twine upload:*)",
+      "Bash(gh repo edit:*)",
+      "Edit(.claude/hooks/**)",
+      "Edit(.claude/settings.json)"
+    ]
+  }
+}

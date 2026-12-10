@@ -1,0 +1,3 @@
+# perturbstats progress log
+# Newest entries at the bottom. A line starting WAITING_FOR_JIMMY: means the session is paused for him.
+2026-12-09 SETUP: spec, checklist (31 items), CLAUDE.md, stop hook and init.sh drafted with Jimmy. No code yet. Next: SETUP-01.
