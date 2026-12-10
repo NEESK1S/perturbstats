@@ -357,3 +357,26 @@ The verdict (section 4) asks whether the gap is real and repeatable; the noise c
   `clustering_agreement`) and the count columns `de_nsig_counts_real` and `de_nsig_counts_pred`.
 - **cell-eval output only.** v0.1 reads cell-eval's tables; it does not see cells or genes, so
   it inherits every choice cell-eval made (normalisation, DE test, thresholds).
+
+## 8. What compare() does
+
+`perturbstats.compare(a, b, ceiling=..., ...)` runs sections 1 to 5 for every metric and returns
+a result with `.table`, `.skipped`, `.settings`, `.to_markdown()` and `.plot()`.
+
+- **Which metrics.** A metric is compared when its direction is `higher` or `lower` and it is not
+  run-level (section 1). The others go to `result.skipped` with the reason in plain words. A
+  direction override (`directions={...}`) can make an unknown column comparable; such a metric
+  has no best value, so its noise comparison is "not available".
+- **Order of steps, per metric:** signed gap (section 2), bootstrap range (section 3), sign-flip
+  p-value (section 4), noise comparison when a ceiling file is given (section 5). Then the
+  p-values of all compared metrics are adjusted together (a metric without a p-value stays out of
+  the family) and turned into verdicts.
+- **One seed for every metric.** Each metric is computed on its own with the same `seed`. So a
+  metric's gap, range, p-value and noise label do not depend on which other metrics the file has
+  or in what order; only the adjusted p-value and the verdict do, because they depend on the
+  family of metrics. The range and the noise comparison also use the same resamples.
+- **Table columns**, one row per compared metric in file order: `metric`, `direction`, `n`,
+  `mean_a`, `mean_b` (raw means in the metric's units), `gap`, `gap_low`, `gap_high`, `p_value`,
+  `p_adjusted`, `verdict`, `noise`, `noise_basis`, `excess`, `excess_low`, `noise_label`,
+  `noise_reason` (empty when a label was produced), `n_ceiling`, `n_groups` (empty when not
+  grouped).

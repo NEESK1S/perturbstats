@@ -195,7 +195,7 @@
     "verify": [
       "Doctest or test runs the example in SPEC.md section 4 on fixtures"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "API-02",
