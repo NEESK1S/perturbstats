@@ -23,6 +23,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.168.5",
     "mypy>=2.4.1",
     "pandas-stubs>=2.3.3.260113",
     "pre-commit>=4.6.2",

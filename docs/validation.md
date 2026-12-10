@@ -150,5 +150,34 @@ scenarios, so no two scenarios share a dataset. The Monte Carlo standard error o
 With independent metrics and nothing real, BH and Holm both keep the chance of at least one false
 win across the family at 0.05, which is what the several-metrics row checks.
 
-The property-based (hypothesis) checks of SPEC section 5 are added by the next checklist item,
-using this harness.
+### Property-based checks
+
+`tests/validation/test_properties.py` checks rules that must hold for every dataset, not only on
+average. hypothesis generates the datasets: model A and B scores for 1 to 30 perturbations and 1
+to 4 metrics, rounded to 3 decimals so that exact ties occur, with B drawn independently of A or
+close to it, an optional offset that gives A a real advantage, and optional missing values, group
+labels (1 to 6 groups) and ceiling. Each property runs on 200 generated datasets (a meta-test
+enforces at least 200; generation is derandomized, so every run uses the same datasets). Any
+failure is shrunk to a minimal dataset. The chain is the public functions on raw arrays:
+`signed_gap`, `bootstrap_mean` and `sign_flip_test` with the same seed, `adjust_pvalues`,
+`verdicts`, and `noise_comparison` when there is a ceiling (300 resamples and 300 sign patterns).
+
+| Property | What must hold |
+|---|---|
+| Swap A and B: gap and range | The gap changes sign exactly; the range is mirrored (new low = -old high, new high = -old low); `n` is unchanged. |
+| Swap A and B: test and verdict | Raw and adjusted p-values are unchanged; "A better" and "B better" trade places, "no clear difference" stays. |
+| Swap A and B: noise comparison | Noise, excess, its lower end and the noise label are unchanged; only the gap changes sign. |
+| All ties in a metric | A = B on every perturbation gives gap 0, range [0, 0] (with 2 or more perturbations), p = 1, "no clear difference", and never "beyond data noise". |
+| Some ties | Rows with A = B never produce NaN, an error or a warning. |
+| Extra tied rows | Adding k perturbations with A = B leaves the exact p-value unchanged (a zero gap flips to itself) and shrinks the gap by n / (n + k). |
+| One perturbation | With one perturbation, or one non-missing row in a metric, the gap is that row's gap, there is no range, p = 1, "no clear difference", and the noise label is "not available" with the reason stated. |
+| Missing values stay in their metric | NaN in one metric leaves the other metrics' gap, range, `n` and raw p-value bit-identical. |
+| Missing rows = deleted rows | For a metric, NaN rows give the same gap, `n` and exact p-value as deleting those rows. |
+| Metric with no data | An all-missing metric has NaN gap, range and p, "no clear difference", and is left out of the multiple-testing family (the others' adjusted p-values are those computed without it). |
+| Row order | Shuffling the perturbations (with their ceiling and group) leaves the gap, the exact p-value, the verdicts and the point noise quantities unchanged. A separate test shows that shuffled input tables give identical arrays from `read_pair`, hence identical results for the same seed. |
+| Scale | Multiplying a metric's scores by k > 0 multiplies gap and range by k and leaves p and the verdict unchanged. |
+| Shift | Adding the same constant to A and B of a metric leaves gap, range, p and verdict unchanged. |
+| Direction | Flipping a metric between higher-is-better and lower-is-better gives exactly the result of swapping A and B for that metric: gap negated, p unchanged, verdict mirrored. |
+| Sanity ranges | low <= gap <= high; 0 < p <= 1 (at least 2 / 2^U exact, 1 / (n_perm + 1) Monte Carlo); raw p <= adjusted p <= 1; a win only when adjusted p <= alpha, on the side of the gap; every label is one of the allowed ones, and "beyond data noise" exactly when the lower end of the excess is above 0. |
+| One group per row | Grouped results with every row its own group (labels sorting in row order) are identical to the ungrouped ones. |
+| All rows in one group | No range, p = 1, "no clear difference", and the noise label "not available". |

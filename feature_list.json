@@ -177,7 +177,7 @@
     "verify": [
       "Tests pass with at least 200 hypothesis examples each"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "VAL-05",
