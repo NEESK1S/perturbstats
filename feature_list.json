@@ -41,7 +41,7 @@
       "The cell-eval version used is recorded",
       "Small real example files are saved under tests/fixtures/cell_eval/"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "IO-02",
