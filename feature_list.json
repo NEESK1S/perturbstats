@@ -223,7 +223,7 @@
     "verify": [
       "Quickstart commands run as written in CI (a test executes them)"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "DOC-02",
