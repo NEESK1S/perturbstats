@@ -61,9 +61,11 @@ jobs:
           python-version: "3.10"
           enable-cache: true
       # The documentation tools (dependency group "docs") are left out: they are not needed to
-      # test the library, and the docs build is checked in the job above.
+      # test the library, and the docs build is checked in the job above. So are the showcase
+      # baselines' dependencies (group "showcase", anndata): they are not library dependencies,
+      # and the baseline tests skip without anndata; they run in the job above.
       - name: Install the lowest declared versions of the direct dependencies
-        run: uv sync --all-extras --resolution lowest-direct --no-group docs
+        run: uv sync --all-extras --resolution lowest-direct --no-group docs --no-group showcase
       - name: Show the versions under test
         run: uv run --no-sync python -c "import numpy, pandas, matplotlib; print('numpy', numpy.__version__, 'pandas', pandas.__version__, 'matplotlib', matplotlib.__version__)"
       - name: Test

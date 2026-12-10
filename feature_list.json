@@ -241,7 +241,7 @@
     "verify": [
       "Baselines run on CPU on a small synthetic AnnData in tests"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "NORM-02",

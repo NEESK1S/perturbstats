@@ -383,3 +383,48 @@ cell-eval computes once per run and repeats on every row (section 3); they canno
 over perturbations. Other k values of `overlap_at_<k>` / `precision_at_<k>` resolve like
 `overlap_at_N` / `precision_at_N`; any other metric, or a different direction for a listed one,
 needs the override argument, e.g. `resolve_directions(columns, overrides={"my_score": "lower"})`.
+
+## 12. What cell-eval needs as input
+
+Checklist item NORM-01 (the showcase baselines in `showcase/baselines.py` must produce AnnData
+files cell-eval accepts). Read from the cell-eval 0.8.2 source; file names are relative to the
+installed `cell_eval/` package.
+
+- **Same genes, same order** (`_types/_anndata.py`, `PerturbationAnndataPair.__post_init__`):
+  real and predicted AnnData must have the same number of genes and identical `var_names` in the
+  same order; otherwise it raises "Gene names order mismatch".
+- **Same perturbation labels** (same place): the `--pert-col` column must exist in both `obs`;
+  the sets of labels (compared as strings with `np.unique`) must be **identical**, or it raises
+  "Perturbation mismatch". So the prediction must contain exactly the perturbations of the real
+  file (for a held-out evaluation: the held-out perturbations) plus the control, and the real
+  file must contain nothing else. The control label (`--control-pert`) must be present in both.
+- **Cells, not vectors** (`_types/_anndata.py`, `_bulk_anndata`; `_evaluator.py`,
+  `_load_or_build_de`): the AnnData metrics use per-label means of `X` (a sparse `X` is densified
+  for that), and the DE metrics run pdex (a rank test over cells) on real and on pred, each
+  perturbation against that file's own control cells. So a prediction needs several cells per
+  perturbation and its own control cells.
+- **Log-normalised or counts, decided per file** (`_evaluator.py`, `_build_anndata_pair` and
+  `_convert_to_normlog`; `utils.py`, `guess_is_lognorm`): real and pred are checked
+  **separately**. If any value of `X` has a fractional part above `1e-3` (for a sparse `X`: any
+  stored value), the matrix is taken as already log-normalised and left alone; it must then have
+  no negative value (always an error) and a maximum below 15 (an error unless
+  `--allow-discrete`). Only when every value is a whole number is the matrix taken as raw counts
+  and normalised by cell-eval itself (`scanpy.pp.normalize_total`, then `log1p`). Float
+  log-normalised input is therefore **not** normalised a second time. Real and pred must be read
+  the same way, or they are compared on different scales. A float16 `X` is cast to float32
+  (`utils.py`, `_cast_float16_to_float32`).
+- **log1p values** (`_evaluator.py`, `_build_pdex_kwargs`): pdex is called with
+  `is_log1p=True` (unless `--allow-discrete`), so it back-transforms with `expm1`; `X` must
+  really be `log1p` of (normalised) counts.
+- **Ceiling** (`_evaluator.py`, `_disjoint_halves`): with `--ceiling` the real control needs at
+  least 2 cells; a perturbation with fewer than 2 real cells is dropped from the ceiling only.
+- **Not checked by cell-eval up front:** NaN passes the log-normalised guess and infinity fails
+  its range check; both break the metrics. Obs names and other `obs` columns are not used
+  (except `--celltype-col`, section 8).
+
+`showcase/baselines.py` turns a model's predicted deltas into cells by adding them to real
+control cells (`predictions_to_anndata`, the same for every model) and checks all of the above
+with `validate_for_cell_eval` before a file is handed to cell-eval. Observed (test
+`tests/showcase/test_baselines.py`, run with `PERTURBSTATS_CELL_EVAL` set): float
+log-normalised real and baseline predictions went through `cell-eval run --profile full
+--ceiling` with all 28 metric columns and no "Error computing metric".

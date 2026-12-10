@@ -57,8 +57,17 @@ docs = [
     "pymdown-extensions>=12.3; python_version >= '3.11'",
 ]
 
+# Showcase baselines (showcase/baselines.py, checklist item NORM-01): not used by the library.
+# Installed by a plain `uv sync` (default-groups below) so their tests run; the CI job "lowest
+# dependencies" leaves the group out with --no-group showcase (it checks the library's own
+# declared minimums), and the baseline tests then skip.
+showcase = [
+    "anndata>=0.11.4",
+    "scipy>=1.15.3",
+]
+
 [tool.uv]
-default-groups = ["dev", "docs"]
+default-groups = ["dev", "docs", "showcase"]
 
 [build-system]
 requires = ["hatchling"]
@@ -69,6 +78,9 @@ packages = ["src/perturbstats"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
+# showcase/baselines.py is a standalone file (the Colab notebooks embed its source), not part
+# of the package; this makes `import baselines` work in tests/showcase/.
+pythonpath = ["showcase"]
 # -n auto: run tests in parallel (pytest-xdist); the simulation checks dominate the run time.
 # -p numpy -p pandas: load both before pytest-cov starts. Given a module name such as
 # --cov=perturbstats.stats, coverage imports the package to find it and then rolls sys.modules
@@ -78,7 +90,7 @@ addopts = "--doctest-modules -n auto -p numpy -p pandas"
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-src = ["src", "tests"]
+src = ["src", "tests", "showcase"]
 # SPEC.md is the agreed specification; ruff must not reformat its code blocks.
 extend-exclude = ["SPEC.md"]
 
@@ -89,4 +101,12 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "NPY", "PD"]
 python_version = "3.10"
 strict = true
 warn_unreachable = true
-files = ["src"]
+# showcase/ (the standalone baseline module) is checked by a bare `uv run mypy`; CI and the
+# pre-commit hook run `mypy src`.
+files = ["src", "showcase"]
+
+[[tool.mypy.overrides]]
+# Used only by showcase/baselines.py. scipy ships no type information, and anndata only from
+# 0.12 (Python 3.10 gets 0.11).
+module = ["scipy", "scipy.*", "anndata"]
+ignore_missing_imports = true
