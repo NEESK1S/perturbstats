@@ -102,6 +102,29 @@ seeds; the test asserts the band in brackets.
 | Noise comparison: gap at 3 x noise is "beyond data noise" | `tests/stats/test_noise.py::test_simulation_power_gap_three_times_noise` | 100% for both [at least 90%] |
 | Harness plants the gap and the noise it promises | `tests/test_simulate.py` | mean gap within 4 standard errors; measured noise within 2% (20,000 perturbations) |
 
-The power check, the calibration check of the full verdict over many simulated datasets and the
-property-based (hypothesis) checks of SPEC section 5 are added by the next checklist items, using
-this harness.
+### Power
+
+`tests/validation/test_power.py` runs the whole comparison chain (`read_pair`, signed gap,
+sign-flip test with 1,000 patterns, adjustment, verdict; helper `tests/validation/_pipeline.py`)
+on 500 simulated datasets per scenario. A dataset counts as a detection when the verdict names the
+truly better model ("A better" for a positive planted gap, "B better" for a negative one). The
+expected rate is the power of the two-sided level-0.05 paired t-test: with `n` perturbations, gap
+`g` and spread `sd`, the t statistic is noncentral t with `n - 1` degrees of freedom and
+noncentrality `g * sqrt(n) / sd`. Spread `sd = 0.1` throughout; metric `pearson_delta` unless
+stated.
+
+| Scenario | Measured | Expected (paired t) | Asserted |
+|---|---|---|---|
+| Large gap: n = 50, gap 0.06 | 0.986 detected, 0 wrong winner | 0.986 | at least 0.9, never the wrong winner |
+| n = 50, gap 0.04 | 0.768 | 0.792 | within 0.06 of expected |
+| n = 100, gap 0.025 | 0.712 | 0.697 | within 0.06 of expected |
+| n = 30, gap 0.05 | 0.752 | 0.754 | within 0.06 of expected |
+| n = 50, gap 0.01 / 0.02 / 0.04 / 0.08 | 0.100 / 0.290 / 0.768 / 1.000 | 0.107 / 0.284 / 0.792 / 1.000 | non-decreasing, first below 0.3, last above 0.95 |
+| Negative gap -0.06, n = 50 | 0.990 "B better", 0 "A better" | 0.986 | at least 0.9, never "A better" |
+| `mae` (lower is better), gap 0.06, n = 50 | 0.992 "A better" | 0.986 | at least 0.9 |
+| 6 metrics, n = 60, gap 0.06 in `pearson_delta`, `roc_auc`, `mae`, none in `pr_auc`, `discrimination_score_l1`, `mse` | BH: 0.990, 0.996, 0.992 detected; 0.046, 0.040, 0.038 wins without a gap. Holm: 0.982, 0.986, 0.988; 0.012, 0.020, 0.018 | | gap metrics at least 0.9, others below 0.08, each under BH and Holm |
+| 12 groups x 10 perturbations, group sd 0.03, gap 0.12, grouped test | 1.000 | | at least 0.9 |
+| Large gap with 20% of scores missing (about 32 of 50 perturbations usable) | 0.898 | 0.908 (n = 32) | at least 0.85 |
+
+The calibration check of the full verdict over many simulated datasets and the property-based
+(hypothesis) checks of SPEC section 5 are added by the next checklist items, using this harness.

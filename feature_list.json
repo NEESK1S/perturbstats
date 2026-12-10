@@ -159,7 +159,7 @@
     "verify": [
       "Test asserts detection rate for a large planted gap is at least 0.9"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "VAL-03",
