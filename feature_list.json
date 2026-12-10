@@ -93,7 +93,7 @@
       "Test on a hand-computable toy case",
       "Vectorised with NumPy: 10,000 resamples of 2,000 perturbations x 20 metrics runs in under 30 seconds on CI"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-02",
