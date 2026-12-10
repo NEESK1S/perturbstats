@@ -18,14 +18,24 @@ A Python library that tells a model builder whether model A really beats model B
 
 ## Committing
 - Run the full suite before every commit: `uv run ruff check . && uv run mypy src && uv run pytest -q`.
-- Commit straight to `main` with a message that starts with the item id, e.g. `STAT-01: paired bootstrap`. Push after each commit.
+- Jimmy chose to commit straight to `main` (no pull requests). Commit with a message that starts with the item id, e.g. `STAT-01: paired bootstrap`. Push after each commit.
 - Never force-push, never rewrite history, never skip, weaken or delete a test to get green.
 
 ## Progress log
 After each item, append to claude-progress.txt: date, item id, what changed, what was verified, what is next. Keep entries to a few lines.
+Then run `python scripts/checklist_status.py` and show its output in your reply, so the goal checker can see progress.
+
+## Turn limit
+Jimmy set a limit of 150 turns per sitting. Keep a running count in your replies ("turn N of 150"). When you reach it, finish the current commit, append `WAITING_FOR_JIMMY: turn limit reached; say continue to resume` to claude-progress.txt, print that line in your reply, and stop.
 
 ## When you need Jimmy
-Only for: running a Colab notebook, a missing credential or permission, or a decision the spec does not settle. Append one line starting `WAITING_FOR_JIMMY:` that says exactly what he must do, then stop. Do not use it to escape hard work.
+Only for: running a Colab notebook, the turn limit, a missing credential or permission, or a decision the spec does not settle. Append one line starting `WAITING_FOR_JIMMY:` that says exactly what he must do, print the same line in your reply, then stop. Do not use it to escape hard work: for anything you can decide within SPEC.md, decide it, note the choice in claude-progress.txt, and keep going.
+
+## Colab notebooks
+Every notebook gets a smoke-test mode that runs on CPU on tiny data. Run it in this session and test the reader script on its output before asking Jimmy to run the real thing, so his GPU run works the first time.
+
+## Resuming after a pause
+When Jimmy says continue (or that a zip is in place), the last WAITING line no longer applies: append a line `RESUMED: <date>` to claude-progress.txt before doing anything else.
 
 ## Never
 - Publish to PyPI, make the repo public, or change repo settings.

@@ -9,6 +9,25 @@
     ]
   },
   "permissions": {
+    "allow": [
+      "Bash(bash init.sh)",
+      "Bash(python scripts/checklist_status.py)",
+      "Bash(python3 scripts/checklist_status.py)",
+      "Bash(uv sync:*)",
+      "Bash(uv add:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(uv run mkdocs:*)",
+      "Bash(uv build)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git push origin main)",
+      "Bash(git push -u origin main)"
+    ],
     "deny": [
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",

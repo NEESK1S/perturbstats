@@ -1,18 +1,26 @@
 # Starting the perturbstats run
 
-## Before the first sitting (Jimmy)
-1. Create a private GitHub repo named `perturbstats` and copy every file in this folder into it, including the hidden `.claude/` folder. Commit to main.
-2. Start a Claude Code session on that repo with Fable 5.2 as the model (in the terminal: `claude --model fable`; in the cloud, pick Fable in the model menu). Fable may draw on usage credits depending on your plan.
+The repo is already set up (private, files on main). Everything below happens once per sitting.
 
-## First message to paste
-Read CLAUDE.md, SPEC.md and claude-progress.txt, then run `bash init.sh`. You are the lead: plan, review and verify, and hand code-writing to the `coder` subagent. Work through feature_list.json in order, one item at a time, following CLAUDE.md.
+## On the start card
+- **Repo:** NEESK1S/perturbstats
+- **Model:** Fable 5.2 (may draw on usage credits, depending on your plan)
+- **Permission mode: Auto.** This is what lets it run unattended. Accept edits would still stop to ask before most commands. Auto cannot be set from the repo's settings file, so it has to be picked here.
 
-Then set the goal (this is the turn cap for each sitting):
+## The one message to send (first sitting)
+Paste this as your first message. Setting a goal starts the work by itself.
 
-/goal Every item in feature_list.json shows "passes": true, or the last line of claude-progress.txt starts with WAITING_FOR_JIMMY, or stop after 150 turns
+```
+/goal Read CLAUDE.md, SPEC.md and claude-progress.txt, run `bash init.sh`, then work through feature_list.json in order exactly as CLAUDE.md says, with the coder subagent writing the code. The goal is met when the output of `python scripts/checklist_status.py` shown in this conversation says "All items pass", or when the last claude-progress.txt line you printed starts with WAITING_FOR_JIMMY, or after 150 turns.
+```
 
-## The two Colab pauses
-The session stops with a WAITING_FOR_JIMMY line when a notebook is ready (NORM-02, then CYTO-01). Open the notebook in Colab, run it on a GPU runtime, download the zip it makes, and put it in `showcase/norman/` or `showcase/cytokine/`. Then resume the session, tell it the zip is in place, and set the same /goal again.
+## Where it will stop for you
+1. **Turn limit (every 150 turns):** it prints `WAITING_FOR_JIMMY: turn limit reached`. Resume the same session and send the /goal message again.
+2. **Norman notebook (once):** run `notebooks/norman_gears.ipynb` in Colab on a GPU runtime, put the zip in `showcase/norman/` (upload it to the repo, or attach it in the session), then send the /goal message again.
+3. **Cytokine notebook (once):** same with `notebooks/parse_cpa.ipynb` and `showcase/cytokine/`.
+4. **The end:** v0.1.0 built. Publishing to PyPI and making the repo public are yours.
 
-## What stays yours
-Merging is automatic (commits go to main), so glance at the progress log after each sitting. Publishing to PyPI and making the repo public are yours and the session is told never to do them.
+It may also stop if it hits a usage limit (it resumes when the limit resets if the session is set to wait), if the auto-mode safety checker blocks it repeatedly, or if it meets a question SPEC.md does not settle. In each case the last progress line says what it needs.
+
+## Between sittings
+Glance at claude-progress.txt. Commits go straight to main after the full test suite passes; nothing else checks them.

@@ -27,7 +27,8 @@
     "description": "GitHub Actions CI runs ruff, mypy and pytest on Python 3.10, 3.11 and 3.12",
     "verify": [
       ".github/workflows/ci.yml exists with a 3-version matrix",
-      "After pushing, the latest CI run on main is green (check with `gh api` on the repo's actions runs)"
+      "After pushing, the latest CI run on main is green, checked with whatever GitHub access the session has (gh api or a GitHub tool)",
+      "If the session cannot read CI results at all, run the suite locally on Python 3.10, 3.11 and 3.12 with `uv run --python 3.1x pytest`, record that in claude-progress.txt, and count this item as passing; do not stop for Jimmy over it"
     ],
     "passes": false
   },
@@ -248,6 +249,7 @@
     "description": "Colab notebook notebooks/norman_gears.ipynb: downloads Norman 2019, trains GEARS on its standard split, writes GEARS and both baseline predictions, runs cell-eval (with ceiling) and saves the score tables to a zip for Jimmy to upload",
     "verify": [
       "Notebook has a first cell that checks GPU and installs, and stops with a clear message if either fails",
+      "Before handing off, the notebook runs end to end on CPU in this session in a smoke-test mode (tiny subset of Norman, 1 epoch, few perturbations) and produces a zip in the expected layout; the smoke-test flag defaults to off",
       "Notebook is committed; then append 'WAITING_FOR_JIMMY: run notebooks/norman_gears.ipynb in Colab and put the zip in showcase/norman/' to claude-progress.txt"
     ],
     "passes": false
@@ -258,7 +260,8 @@
     "description": "Run perturbstats on the returned Norman score tables: GEARS vs mean baseline, GEARS vs linear baseline",
     "verify": [
       "showcase/norman/ contains table.csv, summary.md and forest.png for both comparisons",
-      "Results are produced by a script, not by hand"
+      "Results are produced by a script, not by hand",
+      "The script that reads the returned zip was already tested on the smoke-test zip before the handoff"
     ],
     "passes": false
   },
@@ -269,6 +272,7 @@
     "verify": [
       "Notebook checks GPU, disk and installs first and stops with a clear message if any fails",
       "No raw Parse data is committed to the repo",
+      "Before handing off, the notebook runs end to end on CPU in this session in a smoke-test mode on a small synthetic or downsampled pseudobulk (2 donors, 3 cytokines, 1 epoch) and produces a zip in the expected layout; the smoke-test flag defaults to off",
       "Notebook is committed; then append 'WAITING_FOR_JIMMY: run notebooks/parse_cpa.ipynb in Colab and put the zip in showcase/cytokine/' to claude-progress.txt"
     ],
     "passes": false
@@ -278,7 +282,8 @@
     "milestone": "showcase-cytokine",
     "description": "Run perturbstats on the returned cytokine score tables with grouped resampling by donor",
     "verify": [
-      "showcase/cytokine/ contains table.csv, summary.md and forest.png for CPA vs each baseline"
+      "showcase/cytokine/ contains table.csv, summary.md and forest.png for CPA vs each baseline",
+      "The script that reads the returned zip was already tested on the smoke-test zip before the handoff"
     ],
     "passes": false
   },
