@@ -29,6 +29,7 @@ dev = [
     "pytest>=8",
     "pytest-cov",
     "ruff>=0.17.6",
+    "scipy>=1.15.3",
 ]
 
 [build-system]

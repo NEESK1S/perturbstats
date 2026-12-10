@@ -111,7 +111,7 @@
     "verify": [
       "p-value is uniform under the null in simulation (Kolmogorov-Smirnov p > 0.01 over 2,000 simulated datasets)"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "STAT-04",
