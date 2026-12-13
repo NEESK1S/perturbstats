@@ -263,7 +263,7 @@
       "Results are produced by a script, not by hand",
       "The script that reads the returned zip was already tested on the smoke-test zip before the handoff"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "CYTO-01",
