@@ -1,9 +1,14 @@
-"""Keep the Colab notebooks in sync with the repository (checklist item NORM-02).
+"""Keep the Colab notebooks in sync with the repository (checklist items NORM-02, CYTO-01).
 
-The notebooks cannot clone the private repository, so they carry a copy of
-``showcase/baselines.py`` in a ``%%writefile baselines.py`` cell. This script
+The notebooks cannot clone the private repository, so they carry copies of repository files in
+``%%writefile`` cells (``showcase/baselines.py``, and for the cytokine notebook also
+``showcase/cytokine.py`` and ``showcase/cpa_runner.py``), and the cytokine notebook carries the
+pinned package list of its CPA environment (``showcase/cpa_requirements.txt``) as the tuple
+``CPA_PACKAGES`` in its first code cell. This script
 
-- rewrites that cell from the current ``showcase/baselines.py`` (byte for byte), and
+- rewrites those cells from the current repository files (byte for byte),
+- rewrites the ``CPA_PACKAGES = (...)`` block from the requirements file (one quoted pin per
+  line, comments and blank lines left out), and
 - clears every code cell's outputs and execution count,
 
 and writes the notebook as nbformat does (JSON, indent 1, sorted keys, final newline).
@@ -30,8 +35,38 @@ EMBEDS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         # cell id -> (file written by the cell, repository file it copies)
         "embedded-baselines": ("baselines.py", "showcase/baselines.py"),
     },
+    "notebooks/parse_cpa.ipynb": {
+        "embedded-baselines": ("baselines.py", "showcase/baselines.py"),
+        "embedded-cytokine": ("cytokine.py", "showcase/cytokine.py"),
+        "embedded-cpa-runner": ("cpa_runner.py", "showcase/cpa_runner.py"),
+    },
 }
 """Notebook -> its embedded-file cells."""
+
+PINNED_LISTS: Final[dict[str, dict[str, tuple[str, str]]]] = {
+    "notebooks/parse_cpa.ipynb": {
+        # cell id -> (tuple name in that cell, requirements file it copies)
+        "settings-and-checks": ("CPA_PACKAGES", "showcase/cpa_requirements.txt"),
+    },
+}
+"""Notebook -> cells holding a pinned package tuple copied from a requirements file."""
+
+
+def requirement_lines(text: str) -> list[str]:
+    """The pins of a requirements file: every line except blank lines and comments."""
+    pins = [line.strip() for line in text.splitlines()]
+    return [pin for pin in pins if pin and not pin.startswith("#")]
+
+
+def with_pinned_tuple(source: str, name: str, pins: list[str]) -> str:
+    """``source`` with the block ``NAME = (`` ... ``)`` replaced by one quoted pin per line."""
+    lines = source.splitlines(keepends=True)
+    start = [i for i, line in enumerate(lines) if line == f"{name} = (\n"]
+    if len(start) != 1:
+        raise SystemExit(f"expected one line '{name} = (' in the cell")
+    end = next(i for i in range(start[0] + 1, len(lines)) if lines[i] == ")\n")
+    block = [f"{name} = (\n", *(f'    "{pin}",\n' for pin in pins), ")\n"]
+    return "".join(lines[: start[0]] + block + lines[end + 1 :])
 
 
 def writefile_source(target: str, text: str) -> str:
@@ -48,6 +83,7 @@ def build(path: str, root: Path = REPO_ROOT) -> str:
     """Return the up-to-date text of the notebook at ``root / path``."""
     notebook = json.loads((root / path).read_text(encoding="utf-8"))
     embeds = EMBEDS.get(path, {})
+    pinned = PINNED_LISTS.get(path, {})
     found: set[str] = set()
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
@@ -59,7 +95,13 @@ def build(path: str, root: Path = REPO_ROOT) -> str:
             text = (root / source).read_text(encoding="utf-8")
             cell["source"] = writefile_source(target, text).splitlines(keepends=True)
             found.add(cell_id)
-    missing = sorted(set(embeds) - found)
+        if cell_id in pinned:
+            name, source = pinned[cell_id]
+            pins = requirement_lines((root / source).read_text(encoding="utf-8"))
+            text = "".join(cell["source"])
+            cell["source"] = with_pinned_tuple(text, name, pins).splitlines(keepends=True)
+            found.add(cell_id)
+    missing = sorted((set(embeds) | set(pinned)) - found)
     if missing:
         raise SystemExit(f"{path}: no cell with id {', '.join(missing)}")
     return render(notebook)

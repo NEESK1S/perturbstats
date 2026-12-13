@@ -8,6 +8,7 @@ cell-eval and returns **one zip of score tables** (no expression data), which
 | Notebook | What it does | Zip | Put the zip at |
 |---|---|---|---|
 | `norman_gears.ipynb` | Norman et al. 2019: GEARS vs mean and linear baselines | `norman_scores.zip` | `showcase/norman/norman_scores.zip` |
+| `parse_cpa.ipynb` | Parse 10M PBMC cytokine atlas: CPA vs mean and linear baselines, whole donors held out | `parse_scores.zip` | `showcase/cytokine/parse_scores.zip` |
 
 ## Running `norman_gears.ipynb`
 
@@ -178,6 +179,167 @@ on a GPU); and a **rehearsal**: the whole notebook on the full data on CPU, with
 evaluation of all training and validation cells, the predictions, the four cell files and the
 three full cell-eval runs). Not tested: the GPU, CUDA's own memory use on the host (estimated
 above, not measured), the training time, and the actual scores.
+
+## Running `parse_cpa.ipynb`
+
+1. **Open it in Colab** the same way as above (`notebooks/parse_cpa.ipynb`).
+2. *Runtime > Change runtime type >* **T4 GPU**, *Save*. The free T4 runtime (12.7 GB of
+   memory, 2 CPUs, about 110 GB of disk) is what the notebook is built for.
+3. *Runtime > Run all*, and keep the browser tab open.
+4. At the end the browser downloads `parse_scores.zip` (if not: folder icon on the left,
+   `parse_cpa/parse_scores.zip`, right-click > *Download*). Put it in the repository at
+   `showcase/cytokine/parse_scores.zip`, then run
+   `uv run python showcase/run_showcase.py cytokine --zip showcase/cytokine/parse_scores.zip --out showcase/cytokine`.
+
+The notebook needs no password or key. Do not change `SMOKE_TEST` (it must stay `False`).
+
+**Data and credit.** "10 Million Human PBMCs in a Single Experiment", Parse Biosciences,
+https://www.parsebiosciences.com/datasets/10-million-human-pbmcs-in-a-single-experiment/,
+CC BY-NC 4.0 (non-commercial). The notebook downloads the pseudobulk files into the Colab
+runtime only; the repository keeps only the derived score tables, with this credit.
+
+### What it does, and why
+
+| Step | What | Why |
+|---|---|---|
+| 1 | GPU check (`nvidia-smi`) before anything is installed or downloaded; disk and memory checks; two `uv` environments: cell-eval 0.8.2 + pdex 0.3.0 on Python 3.12 (also runs the data steps and baselines) and CPA on Python 3.10 with all 257 packages pinned (`showcase/cpa_requirements.txt`); CPA's own PyTorch must see the GPU | cpa-tools 0.8.8 needs Python < 3.11, numpy < 1.24, anndata < 0.10 and an old PyTorch; it cannot share an environment with cell-eval. `pyarrow` is pinned below 15 because ray 2.9.3 (a CPA dependency) fails to import with newer versions. |
+| 3 | Fetch only the needed members of the 6.2 GB Parse "Pseudobulks" zip by HTTP range requests: the cytokine file and the `PBS_by_well` file of every fine cell type except Platelet (about 1,670 files, 4.6 GB) | The merged types (B_cell, CD4_T_cell, CD8_T_cell, Mono, NK) are sums of the fine ones (checked: their cell counts are the fine types' sums within 0-20%), so using both would count cells twice. Every fine type is fetched because the filters need the cell counts inside the files. Each file: CRC-32 checked, written under a temporary name, renamed when complete. |
+| 4 | **D4 filters**, **D3** normalisation, **D5** folds, **D6** genes | see below |
+| 5 | Train CPA, one model per fold, in its own process | |
+| 6 | Mean and linear baselines; CPA's deltas; the files cell-eval scores (**D2**) | |
+| 7 | cell-eval once per test donor and model (12 x 3 = 36 runs), with the ceiling (**D8**) | |
+| 8 | Combine into one table per model with a `donor` column; zip | |
+
+**D1, rows and groups.** One row is one test donor and one cytokine (`perturbation` =
+`Donor3:IFN-beta`), and `showcase/run_showcase.py` resamples whole donors
+(`--group-col donor`): a donor's cytokines share that donor's biology and its held-out model, so
+they are not independent. cell-eval runs once per test donor with `--pert-col cytokine
+--control-pert PBS`; the "cells" of a cytokine are that donor's cell-type pseudobulks.
+
+**D2, the response form.** For donor d and cell type t, `ctrl(d,t)` is the mean of the
+log-normalised PBS wells, and `base(d)` the mean of `ctrl(d,t)` over the donor's cell types.
+cell-eval gets PBS cells `base + well - ctrl(d,t)`, real cells `base + x(d,t,c) - ctrl(d,t)` and
+predicted cells `base + predicted delta`, clipped at 0 (the share clipped is in the manifest).
+Why: with plain profiles the differences between cell types (one cytokine's "cells" are
+different cell types) are far larger than any cytokine effect, and every model scores the same
+on them. Taking each cell type's own PBS mean out leaves the responses; adding a common base
+keeps the values in the range cell-eval expects (log-normalised, non-negative). The predicted
+files hold the same PBS cells and the same (cell type, cytokine) cells as the real file.
+
+**D3, normalisation.** Counts / total x 10,000, then log(1 + x), per pseudobulk (scanpy's
+convention; cell-eval expects log-normalised data).
+
+**D4, filters.** Pseudobulks of fewer than 10 cells are dropped. A cell type is kept only if at
+least 95% of its cytokine pseudobulks (donors x cytokines; a missing one counts as too small)
+have 20 cells or more. A (donor, cell type) needs 2 or more PBS wells (the control mean and
+cell-eval's ceiling need two). A cytokine with fewer than 4 cell types for a donor is dropped
+for that donor (cell-eval's ceiling splits the cells in two halves), in training data too.
+
+**D5, folds.** The 12 donors, sorted by number and shuffled once with seed 0, make 4 folds of 3
+test donors. Of the other 9 donors the last in shuffled order validates CPA (early stopping and
+model choice) and 8 train it; the baselines are fitted on all 9. Every donor is tested once.
+
+**D6, genes, per fold, from the 9 non-test donors only.** Genes detected (count > 0) in at
+least 90% of their kept pseudobulks, then the 2,000 with the largest variance of their training
+deltas (`x - ctrl(d,t)`). No test-donor value is used to choose genes.
+
+**D7, models.** Mean baseline: `fit_mean_baseline` on the table of `"<cytokine>+<cell type>"`
+deltas averaged over the 9 fitting donors (one response for everything). Linear baseline:
+`fit_linear_baseline` on the same table (cytokine effect + cell-type effect, ridge 1). CPA
+(cpa-tools 0.8.8): perturbation = cytokine, control PBS, dose 1, covariate = cell type only
+(the test donors are unseen), Gaussian likelihood (log-normalised data; the default `nb` is for
+counts), one cytokine at a time, everything else the package defaults (`cpa-tools` ships no
+tutorial settings), seed 0. Prediction for a test donor: its PBS wells of a cell type with the
+label set to the cytokine, encoded and decoded by CPA, averaged over wells, minus `ctrl(d,t)`.
+All settings, defaults included, are in `manifest.json` (`cpa`).
+
+**D8, cell-eval.** `cell-eval run --pert-col cytokine --control-pert PBS --profile full
+--num-threads <cpus> --ceiling --ceiling-seed 0`. Each run is checked: exit code, no "Error
+computing metric", the four result files, the same cytokines as the real file; the ceiling must
+be identical for the three models of a donor.
+
+**Limitations.** Pseudobulks, not single cells: cell-eval's "cells" here are cell types, so
+the per-cytokine metrics compare profiles over about a dozen cell types. 12 donors make 12
+groups: the 95% ranges are wide and the tests have little power. CPA runs with package
+defaults (no tuning on this data). Clipping at 0 changes a few predicted values (the share is
+in the manifest and the reader's README).
+
+### Time, disk and memory
+
+Measured in the development session (4 CPUs, 15 GB, no GPU), in the full-data CPU rehearsal
+(CPA trained for 1 epoch) unless said otherwise; the Colab column is an estimate.
+
+| Step | Measured (rehearsal, CPU) | Estimate on a free T4 runtime |
+|---|---|---|
+| 1 | About 12 s when the environments exist; the whole smoke test, creating both environments, took 3 minutes (warm package cache) | 5-10 min (CPA's environment is 5.9 GB) |
+| 3 | 1,672 files, 4.46 GB fetched, 7.6 GB on disk: 6.2 min | 5-15 min |
+| 4 | 3.3 min; peak 1.1 GiB | 3-8 min |
+| 5 | 1 epoch per fold: about 6 s of training and 15 s in all per fold; peak 1.6 GiB | 10-40 min per fold (up to 400 epochs, early stopping; not measured: one epoch took about 6 s on 4 CPUs without a GPU, so 400 epochs would take at most about 40 min at that speed) |
+| 6 | 10 s for the 4 folds; peak 1.3 GiB | under a minute |
+| 7 | 36 cell-eval runs, 0.23-0.26 min each with 4 threads (9 min in all); peak 1.6 GiB | 15-25 min with 2 CPUs |
+| 8 | 1 s; the zip is 0.5 MB | seconds |
+| all | 20 min | about 2-4 h |
+
+What the rehearsal kept: 11 of 19 fine cell types (CD14_Mono, CD4_Memory_T_cell,
+CD4_Naive_T_cell, CD8_Memory_T_cell, CD8_Naive_T_cell, Intermediate_B_cell, MAIT, NK_CD56hi,
+NK_CD56low, Naive_B_cell, Treg; dropped: CD16_Mono 0.913, cDC 0.892, NKT 0.843 and the rare
+types, by the 95% rule), 12 donors, 87 cytokines, 1,044 donor-cytokine rows (11,481 cytokine
+pseudobulks and 792 PBS wells; 3 small pseudobulks dropped), 11,490 genes detected in some
+fold, 2,000 per fold. Folds (test; validation): Donor3, Donor8, Donor10 (Donor2); Donor5,
+Donor6, Donor12 (Donor2); Donor1, Donor4, Donor7 (Donor2); Donor2, Donor9, Donor11 (Donor7).
+Missing scores: none for CPA or the linear baseline; for the mean baseline cell-eval gives no
+`de_spearman_sig` and `pearson_edistance` on 957 of 1,044 rows (it predicts the same response
+for every cytokine, so there is nothing to rank or separate). Clipped at 0: at most 0.3% of the
+real values and 0.2% of the baselines' (the untrained 1-epoch CPA: up to 44%).
+
+Disk: about 17 GB (7.1 GB of files, 2.8 GB of prepared data and cell files, 7 GB of
+environments); the notebook asks for 30 GiB free. Memory: no program used more than 1.64 GiB
+and the machine never had less than 14.5 GiB available; before each heavy step the notebook
+checks that 2.5-3 GiB are free. CPA on a GPU (CUDA's host memory) was not measured.
+
+### What can go wrong
+
+| Message (start) | Cause | What to do |
+|---|---|---|
+| `STOPPED: No GPU: Runtime > Change runtime type > T4 GPU, then Run all again.` | CPU runtime | Do exactly that. |
+| `STOPPED: CPA's PyTorch (2.0.0, built for CUDA 11.7) does not see the GPU ...` / `... sees the GPU but cannot compute on it ...` | Colab's GPU driver no longer runs CUDA 11.7 programs (step 1 computes a small matrix product on the GPU to find out before anything is downloaded) | Report it (the CPA pins need updating). |
+| `STOPPED: Only ... GiB of free disk ...` / `Only ... GiB of memory ...` | Too little disk or memory | *Runtime > Disconnect and delete runtime*, *Change runtime type > T4 GPU*, *Run all*. |
+| `STOPPED: Only ... GiB of memory is free before ...` | Something else holds memory | *Runtime > Restart session*, *Run all* (finished steps are skipped); if it repeats, send `parse_cpa/memory_log.txt`. |
+| `STOPPED: Creating the ... environment failed` / `Installing ... failed` | uv or the network failed | *Disconnect and delete runtime*, *Run all*; if it fails again, save the output and report it. |
+| `STOPPED: The CPA environment has other versions than pinned ...` / `cpa-tools ... found, 0.8.8 needed.` | A broken install | As above. |
+| `STOPPED: The download failed (exit code ...)` / `Preparing the data failed` / `CPA for fold ... failed` / `The predictions of fold ... failed` | The step's own `error: ...` line is printed above it (for example `the Parse zip has ... bytes, expected ...` when Parse replaced the file, or a failed range request) | *Run all* again (finished files are kept); if it fails at the same place, save the output and report it. |
+| `STOPPED: cell-eval failed for ...` / `cell-eval could not compute ... metric(s)` / `cell-eval wrote no ...` / `cell-eval scored other cytokines ...` / `... differs between the cpa and ... runs` | A cell-eval problem; its log is printed above | Save the output and report it. |
+| Colab disconnects or restarts | Idle tab or free-tier limits | *Run all* again: downloaded files, the prepared data, each fold's CPA model and predictions and each cell-eval run are kept and skipped (`parse_cpa/run_<key>/`, keyed on the settings). |
+
+### What was and was not tested
+
+Run in the development session (no GPU): the smoke test from an empty folder, letting the
+notebook create both environments (2 donors, 3 cytokines, 6 cell types, 300 genes, CPA 1 epoch
+on CPU; exit 0 in 3 minutes); a second *Run all* in the same folder (every step reused, the
+CSVs byte-identical); the notebook without the smoke flag on this GPU-less machine (stops with
+the No GPU message, nothing downloaded or created); and the full-data **rehearsal** below.
+Checked separately: CPA's counterfactual path (a fresh AnnData of PBS wells relabelled) gives
+the same predictions as CPA's own `predict` on registered rows (max difference 7e-8); and, by
+the lead, `cpa_runner.py` with 3 epochs on the smoke test's tiny fold (44 training rows, CPU, under
+a second), to exercise what a 1-epoch run cannot: CPA keeping the weights of its best validation
+check and loading them back at the end (exit 0, kept epoch 2 of 0-2, as the validation log says).
+Two fresh runs with the same settings (smoke test and rehearsal, run by the coder and again by the
+lead on the final notebook) gave byte-identical per-row tables (`results.csv`,
+`ceiling_results.csv`: the ones `run_showcase.py` reads); cell-eval's `agg_results.csv` summaries
+differed in the last decimal places only (the order in which cell-eval adds numbers up).
+Not tested: the GPU, CUDA, CPA's training time and its real training (the rehearsal trains 1
+epoch, which keeps CPA's untrained initial weights), and the actual scores.
+
+### For developers: smoke test and rehearsal
+
+As for the Norman notebook (`PERTURBSTATS_SMOKE_TEST=1`, run outside the repository; then
+`showcase/run_showcase.py cytokine ... --allow-smoke` with an `--out` outside `showcase/`).
+`PERTURBSTATS_CELL_EVAL=/path/to/cell-eval` and `PERTURBSTATS_CPA_PYTHON=/path/to/python`
+reuse existing environments. `PERTURBSTATS_REHEARSAL=1` runs the full data on CPU with CPA
+trained for 1 epoch; its zip is refused by the reader without `--allow-smoke`. Delete the
+rehearsal's `cpa_model/` folders afterwards. After editing `showcase/cytokine.py`,
+`showcase/cpa_runner.py`, `showcase/baselines.py` or `showcase/cpa_requirements.txt`, run
+`python scripts/build_notebooks.py` (a test fails until then).
 
 ## For developers: the smoke test
 

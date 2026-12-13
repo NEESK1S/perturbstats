@@ -110,3 +110,9 @@ files = ["src", "showcase"]
 # 0.12 (Python 3.10 gets 0.11).
 module = ["scipy", "scipy.*", "anndata"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# showcase/cytokine.py reads h5ad files with h5py (no type information); showcase/cpa_runner.py
+# imports CPA and its stack only inside the CPA environment, which the dev environment lacks.
+module = ["h5py", "cpa", "cpa.*", "torch", "pytorch_lightning", "scvi", "scvi.*"]
+ignore_missing_imports = true
