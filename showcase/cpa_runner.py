@@ -79,6 +79,7 @@ __all__ = [
     "FoldInputs",
     "InputError",
     "check_inputs",
+    "default_max_epochs",
     "group_requests",
     "kept_epoch",
     "load_inputs",
@@ -101,6 +102,8 @@ CPA_FIXED_SETTINGS: Final[Mapping[str, Any]] = {
 """The settings this runner chooses; everything else is CPA's default."""
 
 SPLITS: Final = ("train", "valid")
+DEFAULT_CHECK_VAL_EVERY: Final = 10
+"""``CPA.train``'s default ``check_val_every_n_epoch`` (cpa-tools 0.8.8)."""
 DROP_LAST: Final = 2
 """scvi-tools ``drop_last``: drop a last batch shorter than this (i.e. of one row) only."""
 GIB: Final = 2**30
@@ -261,6 +264,27 @@ def mean_by_request(
     return result
 
 
+def default_max_epochs(n_obs: int) -> int:
+    """``CPA.train``'s default number of epochs, as a plain ``int``.
+
+    cpa-tools 0.8.8 computes ``np.min([round((20000 / n_obs) * 400), 400])`` when ``max_epochs``
+    is None, which is a numpy integer; PyTorch Lightning 1.9.5 then stops with
+    ``assert isinstance(self.max_epochs, int)`` before the first epoch. So the runner applies
+    the same rule itself and always passes a plain ``int``.
+    """
+    if n_obs < 1:
+        raise InputError("no rows to train on")
+    return int(min(round((20000 / n_obs) * 400), 400))
+
+
+def _plain_int(value: Any, name: str) -> int:
+    """``value`` as a plain ``int`` (numpy integers and whole floats accepted)."""
+    number = int(value)
+    if isinstance(value, bool) or number != value or number < 1:
+        raise InputError(f"run.json: {name} must be a whole number of 1 or more, got {value!r}")
+    return number
+
+
 def kept_epoch(checks: pd.DataFrame) -> int | None:
     """The epoch whose weights CPA keeps, by the rule of scvi-tools' ``SaveBestState``.
 
@@ -373,16 +397,25 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
         recon_loss=fixed["recon_loss"],
         seed=seed,
     )
+    # Every number handed to the trainer is a plain int (see ``default_max_epochs``); null in
+    # run.json means CPA's own default, which the runner works out itself.
+    n_obs = int(adata.n_obs)
+    default_epochs = default_max_epochs(n_obs)
     train_kwargs: dict[str, Any] = {
-        "max_epochs": run.get("max_epochs"),
+        "max_epochs": default_epochs
+        if run.get("max_epochs") is None
+        else _plain_int(run["max_epochs"], "max_epochs"),
+        "check_val_every_n_epoch": DEFAULT_CHECK_VAL_EVERY
+        if run.get("check_val_every_n_epoch") is None
+        else _plain_int(run["check_val_every_n_epoch"], "check_val_every_n_epoch"),
         "use_gpu": use_gpu,
         "save_path": str(folder / "cpa_model"),
         "enable_progress_bar": False,
     }
-    if run.get("check_val_every_n_epoch") is not None:
-        train_kwargs["check_val_every_n_epoch"] = int(run["check_val_every_n_epoch"])
     if run.get("limit_train_batches") is not None:
-        train_kwargs["limit_train_batches"] = int(run["limit_train_batches"])
+        train_kwargs["limit_train_batches"] = _plain_int(
+            run["limit_train_batches"], "limit_train_batches"
+        )
 
     class ValidationRecorder(pl.Callback):  # type: ignore[misc]
         """Records CPA's validation metric at every check (CPA logs it but does not keep it)."""
@@ -397,8 +430,6 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
 
     recorder = ValidationRecorder()
     train_kwargs["callbacks"] = [recorder]  # CPA.train adds its early stopping and SaveBestState
-    n_obs = adata.n_obs
-    default_epochs = int(np.min([round((20000 / n_obs) * 400), 400]))  # CPA.train's rule
     started = time.time()
     model.train(**train_kwargs)
     seconds = round(time.time() - started, 1)

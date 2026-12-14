@@ -155,3 +155,35 @@ def test_runner_imports_no_cpa_at_module_level() -> None:
     top = text.split("\ndef ", 1)[0]
     for name in ("import cpa", "import torch", "import scvi", "import anndata"):
         assert name not in top
+
+
+@pytest.mark.parametrize(
+    ("n_obs", "epochs"),
+    [(9204, 400), (54, 400), (20000, 400), (40000, 200), (33333, 240), (10**9, 0)],
+)
+def test_default_max_epochs_is_cpas_rule_as_a_plain_int(n_obs: int, epochs: int) -> None:
+    # cpa-tools 0.8.8 gives a numpy integer here, which PyTorch Lightning 1.9.5 refuses
+    # (assert isinstance(self.max_epochs, int)): the real Colab run stopped on it.
+    result = cpa_runner.default_max_epochs(n_obs)
+    assert type(result) is int
+    assert result == int(np.min([round((20000 / n_obs) * 400), 400])) == epochs
+    with pytest.raises(InputError, match="no rows"):
+        cpa_runner.default_max_epochs(0)
+
+
+def test_trainer_numbers_are_plain_ints() -> None:
+    for value in (3, np.int64(3), np.float64(3.0), 3.0):
+        result = cpa_runner._plain_int(value, "max_epochs")
+        assert type(result) is int
+        assert result == 3
+    for bad in (0, -1, 2.5, True):
+        with pytest.raises(InputError, match="max_epochs must be a whole number"):
+            cpa_runner._plain_int(bad, "max_epochs")
+
+
+def test_runner_never_leaves_the_epoch_count_to_cpa() -> None:
+    source = Path(cpa_runner.__file__).read_text(encoding="utf-8")
+    assert '"max_epochs": run.get("max_epochs")' not in source
+    assert '"max_epochs": default_epochs' in source
+    assert '"check_val_every_n_epoch": DEFAULT_CHECK_VAL_EVERY' in source
+    assert cpa_runner.DEFAULT_CHECK_VAL_EVERY == 10

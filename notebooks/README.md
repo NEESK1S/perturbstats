@@ -327,6 +327,15 @@ Two fresh runs with the same settings (smoke test and rehearsal, run by the code
 lead on the final notebook) gave byte-identical per-row tables (`results.csv`,
 `ceiling_results.csv`: the ones `run_showcase.py` reads); cell-eval's `agg_results.csv` summaries
 differed in the last decimal places only (the order in which cell-eval adds numbers up).
+**The first Colab run (2026-12-14) stopped in step 5**, before the first epoch: with the real
+run's settings the epoch count was left to CPA, which works it out with numpy, and PyTorch
+Lightning refuses a numpy integer (`assert isinstance(self.max_epochs, int)`). The CPU test runs
+had always passed `max_epochs=1`, so CPA's default was never used here. Fixed in
+`showcase/cpa_runner.py`: the runner applies CPA's rule itself and always passes plain integers
+(epochs and the validation interval). Tested with exactly the settings the real run writes
+(epochs and validation interval left to the defaults: 400 epochs, a check every 10) on the smoke
+test's two tiny folds (44 training rows each, CPU, about 9 s per fold): the old runner fails with
+that assertion, the fixed one finishes, and its outputs pass through steps 6-8 and the reader.
 Not tested: the GPU, CUDA, CPA's training time and its real training (the rehearsal trains 1
 epoch, which keeps CPA's untrained initial weights), and the actual scores.
 
