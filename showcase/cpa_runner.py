@@ -23,7 +23,10 @@ files, which every numpy/pandas version reads the same way):
 ``run.json``
     ``seed``, ``control``, ``use_gpu``, ``max_epochs`` (null = CPA's own default),
     ``check_val_every_n_epoch`` (null = CPA's default) and ``limit_train_batches`` (null =
-    all).
+    all). Optional: ``checkpoint_dir`` (null or absent = no checkpoints, see below),
+    ``fold_fingerprint`` (a string the notebook computes; part of the checkpoint's
+    fingerprint) and ``early_stopping_patience`` (null or absent = CPA's default of 10 checks;
+    set only by the developers' tests, to make early stopping happen on a toy fold).
 
 What it does (read from the cpa-tools 0.8.8 source, ``cpa/_model.py`` and ``cpa/_module.py``):
 
@@ -48,24 +51,71 @@ What it does (read from the cpa-tools 0.8.8 source, ``cpa/_model.py`` and ``cpa/
 Outputs (written under temporary names and renamed when complete): ``predictions.npz``
 (``X``: requests x genes, float32, in the order of ``requests.csv``), ``history.csv`` (CPA's
 epoch history) and ``cpa_settings.json`` (every hyperparameter, epochs, training seconds,
-device, versions, peak memory).
+device, versions, peak memory, and the checkpoint facts below).
+
+Checkpoints (``checkpoint_dir`` set; the notebook points it at Google Drive). After every
+validation check (every 10 epochs with CPA's defaults), once CPA's early stopping and
+``SaveBestState`` have done their bookkeeping for that check and the epoch has ended, the runner
+writes ``checkpoint.pt``: under a temporary name in the same folder, flushed to disk; then the
+current ``checkpoint.pt`` becomes ``checkpoint.previous.pt`` and the new file takes its name
+(both ``os.replace``), so a complete checkpoint always exists, and the one before it is kept in
+case the newest is lost or damaged (Google Drive uploads in the background: a runtime killed
+just after a write can leave the newest file missing or cut short on Drive). A failed write
+prints a warning and training goes on. Each file holds PyTorch Lightning's own checkpoint
+(module weights, the three optimizers and learning-rate schedulers, the loop counters, early
+stopping's state) plus, under ``"perturbstats"``: the fingerprint of the fold's inputs and
+settings, ``SaveBestState``'s best weights, best value and counter, the training plan's epoch
+history, the validation checks recorded so far, the random states (Python, numpy, torch CPU and
+CUDA), the training seconds so far and the sessions. No checkpoint is written at a check that
+ends training (early stopping or the last epoch): an interruption after it redoes at most the
+last 10 epochs. At start, ``checkpoint.pt`` is resumed if its fingerprint matches (``continuing
+fold from epoch N``) with ``Trainer.fit(ckpt_path=...)``, and the runner's own state is put back
+at the start of the next epoch; if it is missing, unreadable or mismatching, a warning line is
+printed and ``checkpoint.previous.pt`` is tried the same way (a refused newest file is then
+deleted, so that the good older one stays the fallback); if neither can be used, the fold trains
+from epoch 0. If continuing from an accepted checkpoint raises an error before the first resumed
+epoch has finished (Lightning's restore, or that epoch), the runner prints the traceback and
+``warning: continuing from the checkpoint failed (...)``, renames both checkpoints to
+``*.failed`` and starts itself again (``os.execv``, same interpreter, flags and arguments): with
+no checkpoint left the fold trains from epoch 0, exactly as an uninterrupted run, and cannot
+loop. ``resume_failures`` in ``cpa_settings.json`` lists such failures. Errors after the first
+resumed epoch are real errors and stop the runner as usual. On CPU a resumed fold gives bitwise
+the same predictions and validation checks as an uninterrupted one (checked by the developers;
+see notebooks/README.md). ``cpa_settings.json`` records ``resumed_from_epochs`` (epochs already
+trained when each later session began), ``sessions``, ``checkpoints_written`` and
+``training_seconds`` (the sum over sessions of the training that the result needed;
+``training_seconds_this_session`` too).
+
+Developers only, never set in Colab: ``PERTURBSTATS_TEST_DIE_AFTER_EPOCH=N`` (or
+``N@TEXT``: only when the fold folder's path contains TEXT) makes the runner exit at once
+(``os._exit``, exit code 75) at the end of epoch N, after that epoch's checkpoint, so that tests
+can interrupt a fold at a chosen point. ``PERTURBSTATS_TEST_FAIL_RESUME=1`` raises a
+RuntimeError at the start of the first resumed epoch (only when a checkpoint was accepted), to
+test the way out above.
 
 Usage (inside the CPA environment)::
 
-    python cpa_runner.py FOLD_DIR
+    python cpa_runner.py FOLD_DIR             # train and predict
+    python cpa_runner.py FOLD_DIR --describe  # print what cpa_settings.json will hold for
+                                              # the fold (sizes, settings, versions); no training
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import inspect
 import json
 import os
 import platform
+import random
 import resource
 import sys
 import time
-from collections.abc import Mapping, Sequence
+import traceback
+import zipfile
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -75,15 +125,29 @@ import pandas as pd
 from numpy.typing import NDArray
 
 __all__ = [
+    "CHECKPOINT_FORMAT",
     "CPA_FIXED_SETTINGS",
+    "CheckpointChoice",
     "FoldInputs",
     "InputError",
     "check_inputs",
+    "checkpoint_fingerprint",
+    "checkpoint_problem",
+    "choose_checkpoint",
+    "content_sha256",
     "default_max_epochs",
+    "describe",
+    "die_after_epoch",
     "group_requests",
+    "inherited_resume_failures",
     "kept_epoch",
     "load_inputs",
     "main",
+    "resume_failure_line",
+    "resume_failure_text",
+    "set_aside_checkpoints",
+    "should_checkpoint",
+    "train_arguments",
     "write_atomic_npz",
 ]
 
@@ -107,6 +171,26 @@ DEFAULT_CHECK_VAL_EVERY: Final = 10
 DROP_LAST: Final = 2
 """scvi-tools ``drop_last``: drop a last batch shorter than this (i.e. of one row) only."""
 GIB: Final = 2**30
+INPUT_FILES: Final = (
+    "train.npz",
+    "train_obs.csv",
+    "counterfactual.npz",
+    "counterfactual_obs.csv",
+    "requests.csv",
+)
+"""The fold's input files (with ``run.json``)."""
+CHECKPOINT_FORMAT: Final = 1
+"""Raise when the checkpoint's contents change; older checkpoints are then not resumed."""
+CHECKPOINT_NAME: Final = "checkpoint.pt"
+PREVIOUS_CHECKPOINT_NAME: Final = "checkpoint.previous.pt"
+"""The checkpoint before the newest one, kept in case the newest is missing or damaged."""
+NOT_TRAINING_SETTINGS: Final = ("checkpoint_dir", "fold_fingerprint")
+"""run.json keys that say where to keep state, not how to train (left out of fingerprints)."""
+DIE_HOOK: Final = "PERTURBSTATS_TEST_DIE_AFTER_EPOCH"
+DIE_EXIT_CODE: Final = 75
+FAIL_RESUME_HOOK: Final = "PERTURBSTATS_TEST_FAIL_RESUME"
+RESUME_FAILURES_ENV: Final = "PERTURBSTATS_RESUME_FAILURES"
+"""Set by the runner itself for the process it re-starts after a failed resume (JSON list)."""
 
 
 class InputError(ValueError):
@@ -285,6 +369,159 @@ def _plain_int(value: Any, name: str) -> int:
     return number
 
 
+def train_arguments(run: Mapping[str, Any], n_obs: int) -> dict[str, Any]:
+    """What the runner hands to ``CPA.train`` (besides ``save_path`` and the callbacks).
+
+    Every number is a plain int (see ``default_max_epochs``); null in run.json means CPA's own
+    default, which the runner works out itself. ``n_obs`` counts training and validation rows
+    (CPA's rule uses the AnnData's ``n_obs``).
+    """
+    default_epochs = default_max_epochs(n_obs)
+    arguments: dict[str, Any] = {
+        "max_epochs": default_epochs
+        if run.get("max_epochs") is None
+        else _plain_int(run["max_epochs"], "max_epochs"),
+        "check_val_every_n_epoch": DEFAULT_CHECK_VAL_EVERY
+        if run.get("check_val_every_n_epoch") is None
+        else _plain_int(run["check_val_every_n_epoch"], "check_val_every_n_epoch"),
+        "use_gpu": bool(run["use_gpu"]),
+        "enable_progress_bar": False,
+    }
+    if run.get("limit_train_batches") is not None:
+        arguments["limit_train_batches"] = _plain_int(
+            run["limit_train_batches"], "limit_train_batches"
+        )
+    if run.get("early_stopping_patience") is not None:  # developers' tests only
+        arguments["early_stopping_patience"] = _plain_int(
+            run["early_stopping_patience"], "early_stopping_patience"
+        )
+    return arguments
+
+
+def describe(inputs: FoldInputs) -> dict[str, Any]:
+    """What ``cpa_settings.json`` will say about this fold's data and settings.
+
+    The notebook compares a fold's files saved by hand with this before it uses them.
+    ``versions`` (which needs the CPA environment) is added by ``main``.
+    """
+    run = inputs.run
+    return {
+        "genes": list(inputs.genes),
+        "n_obs": {split: int((inputs.obs_train["split"] == split).sum()) for split in SPLITS},
+        "n_genes": len(inputs.genes),
+        "n_requests": len(inputs.requests),
+        "seed": int(run["seed"]),
+        "fixed_settings": json.loads(json.dumps(dict(CPA_FIXED_SETTINGS))),
+        "train_arguments": train_arguments(run, len(inputs.obs_train)),
+        "device": "cuda" if bool(run["use_gpu"]) else "cpu",
+    }
+
+
+def content_sha256(path: Path) -> str:
+    """SHA-256 of a file's content; for an ``.npz`` file, of its members' names and bytes.
+
+    An ``.npz`` file is a zip archive, whose headers can hold the time it was written; its
+    members (``.npy`` files) are compared instead, so equal arrays give equal hashes.
+    """
+    digest = hashlib.sha256()
+    if path.suffix == ".npz":
+        with zipfile.ZipFile(path) as archive:
+            for name in sorted(archive.namelist()):
+                data = archive.read(name)
+                digest.update(f"{name}\0{len(data)}\0".encode())
+                digest.update(data)
+        return digest.hexdigest()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(2**24), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def checkpoint_fingerprint(folder: Path, run: Mapping[str, Any]) -> str:
+    """What a checkpoint must match to be resumed: the fold's inputs and training settings.
+
+    The input files' contents, run.json without ``NOT_TRAINING_SETTINGS``, the notebook's
+    ``fold_fingerprint`` (which also covers the CPA packages) and ``CHECKPOINT_FORMAT``.
+    """
+    parts = {
+        "format": CHECKPOINT_FORMAT,
+        "inputs": {name: content_sha256(folder / name) for name in INPUT_FILES},
+        "settings": {k: v for k, v in run.items() if k not in NOT_TRAINING_SETTINGS},
+        "fold_fingerprint": run.get("fold_fingerprint"),
+    }
+    text = json.dumps(parts, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+CHECKPOINT_KEYS: Final = (
+    "format",
+    "fingerprint",
+    "epoch",
+    "rng",
+    "epoch_history",
+    "validation_rows",
+    "save_best",
+    "training_seconds",
+    "checkpoints_written",
+    "resumed_from_epochs",
+    "sessions",
+)
+"""The runner's own entries of a checkpoint (under ``"perturbstats"``)."""
+
+
+def checkpoint_problem(state: Any, fingerprint: str, max_epochs: int) -> str | None:
+    """Why a loaded checkpoint cannot be resumed, or None if it can."""
+    if not isinstance(state, Mapping):
+        return "it is not a checkpoint"
+    for key in ("state_dict", "loops", "optimizer_states", "lr_schedulers", "callbacks"):
+        if key not in state:
+            return f"it has no {key!r}"
+    own = state.get("perturbstats")
+    if not isinstance(own, Mapping):
+        return "it was not written by this runner"
+    missing = [key for key in CHECKPOINT_KEYS if key not in own]
+    if missing:
+        return f"it lacks {', '.join(missing)}"
+    if own["format"] != CHECKPOINT_FORMAT:
+        return f"it has format {own['format']!r}, this runner writes {CHECKPOINT_FORMAT}"
+    if own["fingerprint"] != fingerprint:
+        return "it was made from other inputs or settings (fingerprint differs)"
+    epoch = own["epoch"]
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or not 0 <= epoch < max_epochs - 1:
+        return f"its epoch {epoch!r} is out of range for {max_epochs} epochs"
+    return None
+
+
+def should_checkpoint(validated: bool, should_stop: bool, epoch: int, max_epochs: int) -> bool:
+    """Whether to write a checkpoint at the end of ``epoch`` (0-based).
+
+    Only after a validation check, and not when training ends there (early stopping or the
+    last epoch): PyTorch Lightning would skip ``on_train_end`` when resuming such a checkpoint,
+    so ``SaveBestState`` would not load the best weights. Redoing those epochs is cheap.
+    """
+    return validated and not should_stop and epoch + 1 < max_epochs
+
+
+def die_after_epoch(value: str | None, folder: Path) -> int | None:
+    """The developers' interruption hook (``PERTURBSTATS_TEST_DIE_AFTER_EPOCH``), parsed.
+
+    ``"N"``: exit at the end of epoch N; ``"N@TEXT"``: only for a fold folder whose path
+    contains TEXT. None: not set, or not for this folder.
+    """
+    if not value:
+        return None
+    epoch_text, _, where = value.partition("@")
+    try:
+        epoch = int(epoch_text)
+    except ValueError:
+        raise InputError(f"{DIE_HOOK}={value!r}: expected N or N@TEXT") from None
+    if epoch < 0:
+        raise InputError(f"{DIE_HOOK}={value!r}: N must be 0 or more")
+    if where and where not in str(folder):
+        return None
+    return epoch
+
+
 def kept_epoch(checks: pd.DataFrame) -> int | None:
     """The epoch whose weights CPA keeps, by the rule of scvi-tools' ``SaveBestState``.
 
@@ -342,6 +579,126 @@ def _versions() -> dict[str, str]:
     return versions
 
 
+@dataclass(frozen=True)
+class CheckpointChoice:
+    """Which checkpoint of a fold is resumed (``state`` None: train from epoch 0)."""
+
+    state: Any
+    path: Path | None
+    lines: list[str]
+    rejected: list[Path]
+    """Files that exist but were refused (unreadable or not resumable)."""
+
+
+def choose_checkpoint(
+    folder: Path, load: Callable[[Path], Any], fingerprint: str, max_epochs: int
+) -> CheckpointChoice:
+    """Pick the checkpoint to resume: ``checkpoint.pt``, else ``checkpoint.previous.pt``.
+
+    ``load`` reads a file (``torch.load`` in the runner). A missing, unreadable or refused
+    file gives a line and the next file is tried; never raises for a bad file.
+    """
+    lines: list[str] = []
+    rejected: list[Path] = []
+    names = (CHECKPOINT_NAME, PREVIOUS_CHECKPOINT_NAME)
+    for number, name in enumerate(names):
+        path = folder / name
+        fallback = (
+            f"trying {PREVIOUS_CHECKPOINT_NAME} (written one validation check earlier)."
+            if number == 0
+            else "training this fold from epoch 0."
+        )
+        if not path.is_file():
+            if number == 0 and (folder / names[1]).is_file():
+                lines.append(f"warning: no {name} in {folder}; {fallback}")
+            continue
+        try:
+            state = load(path)
+        except Exception as error:  # any unreadable file: try the next, never crash
+            rejected.append(path)
+            lines.append(
+                f"warning: the checkpoint {path} cannot be read ({type(error).__name__}: "
+                f"{' '.join(str(error).split())[:200]}); {fallback}"
+            )
+            continue
+        problem = checkpoint_problem(state, fingerprint, max_epochs)
+        if problem is not None:
+            rejected.append(path)
+            lines.append(f"warning: the checkpoint {path} is not used ({problem}); {fallback}")
+            continue
+        own = state["perturbstats"]
+        epoch = int(own["epoch"])
+        lines.append(
+            f"continuing fold from epoch {epoch + 1} ({name}, written after epoch {epoch}, "
+            f"0-based; {len(own['validation_rows'])} validation checks so far)"
+        )
+        return CheckpointChoice(state, path, lines, rejected)
+    if not lines:
+        lines.append(f"No checkpoint of this fold in {folder}: training from epoch 0.")
+    elif not lines[-1].endswith("from epoch 0."):
+        lines.append(f"warning: no {names[1]} in {folder} either; training this fold from epoch 0.")
+    return CheckpointChoice(None, None, lines, rejected)
+
+
+def resume_failure_text(error: BaseException) -> str:
+    """``Type: message`` of an error, on one line (as kept in ``resume_failures``)."""
+    return f"{type(error).__name__}: {' '.join(str(error).split())[:300]}"
+
+
+def resume_failure_line(text: str) -> str:
+    """The warning printed when continuing from a checkpoint failed with ``text``."""
+    return (
+        f"warning: continuing from the checkpoint failed ({text}); "
+        "the checkpoint is set aside and this fold is trained from epoch 0"
+    )
+
+
+def set_aside_checkpoints(folder: Path) -> list[Path]:
+    """Rename the fold's checkpoints to ``*.failed`` (replacing older ones); return them."""
+    moved: list[Path] = []
+    for name in (CHECKPOINT_NAME, PREVIOUS_CHECKPOINT_NAME):
+        path = folder / name
+        target = path.with_name(path.name + ".failed")
+        try:
+            os.replace(path, target)
+        except FileNotFoundError:
+            continue
+        moved.append(target)
+    return moved
+
+
+def inherited_resume_failures(value: str | None) -> list[str]:
+    """The resume failures a re-started runner was handed (``RESUME_FAILURES_ENV``)."""
+    if not value:
+        return []
+    try:
+        loaded = json.loads(value)
+    except ValueError:
+        return []
+    if not isinstance(loaded, list):
+        return []
+    return [str(item) for item in loaded]
+
+
+def _restart_without_checkpoint(
+    error: BaseException, checkpoint_dir: Path, failures: Sequence[str]
+) -> None:  # pragma: no cover - replaces the process (CPA env only)
+    """Continuing from a checkpoint failed: set it aside and run this fold again from epoch 0.
+
+    A fresh process (same interpreter, flags and arguments) gives the same result as a run
+    that was never interrupted; after the rename there is no checkpoint, so it cannot loop.
+    """
+    traceback.print_exc()
+    text = resume_failure_text(error)
+    print(resume_failure_line(text), flush=True)
+    for path in set_aside_checkpoints(checkpoint_dir):
+        print(f"set aside: {path}", flush=True)
+    os.environ[RESUME_FAILURES_ENV] = json.dumps([*failures, text])
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
+
 def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (CPA env only)
     """Train CPA on the fold in ``folder`` and write its counterfactual predictions."""
     import anndata as ad
@@ -354,6 +711,7 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
 
     inputs = load_inputs(folder)
     run = inputs.run
+    die_after = die_after_epoch(os.environ.get(DIE_HOOK), folder)
 
     # CPA trains with BatchNorm, which fails on a batch of one row, and its validation metric
     # (k-nearest-neighbour purity) fails on one row too; CPA's loaders keep a last batch of any
@@ -397,25 +755,10 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
         recon_loss=fixed["recon_loss"],
         seed=seed,
     )
-    # Every number handed to the trainer is a plain int (see ``default_max_epochs``); null in
-    # run.json means CPA's own default, which the runner works out itself.
     n_obs = int(adata.n_obs)
     default_epochs = default_max_epochs(n_obs)
-    train_kwargs: dict[str, Any] = {
-        "max_epochs": default_epochs
-        if run.get("max_epochs") is None
-        else _plain_int(run["max_epochs"], "max_epochs"),
-        "check_val_every_n_epoch": DEFAULT_CHECK_VAL_EVERY
-        if run.get("check_val_every_n_epoch") is None
-        else _plain_int(run["check_val_every_n_epoch"], "check_val_every_n_epoch"),
-        "use_gpu": use_gpu,
-        "save_path": str(folder / "cpa_model"),
-        "enable_progress_bar": False,
-    }
-    if run.get("limit_train_batches") is not None:
-        train_kwargs["limit_train_batches"] = _plain_int(
-            run["limit_train_batches"], "limit_train_batches"
-        )
+    train_kwargs: dict[str, Any] = train_arguments(run, n_obs)
+    train_kwargs["save_path"] = str(folder / "cpa_model")
 
     class ValidationRecorder(pl.Callback):  # type: ignore[misc]
         """Records CPA's validation metric at every check (CPA logs it but does not keep it)."""
@@ -429,9 +772,204 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
                 self.rows.append({"epoch": int(trainer.current_epoch), "cpa_metric": float(value)})
 
     recorder = ValidationRecorder()
-    train_kwargs["callbacks"] = [recorder]  # CPA.train adds its early stopping and SaveBestState
+    callbacks: list[Any] = [recorder]  # CPA.train adds its early stopping and SaveBestState
+
+    checkpoint_dir = run.get("checkpoint_dir")
+    keeper: Any = None
+    if checkpoint_dir:
+        from scvi.train import SaveBestState, TrainRunner
+        from scvi.train import Trainer as ScviTrainer
+
+        checkpoint = Path(str(checkpoint_dir)) / CHECKPOINT_NAME
+        for stale in checkpoint.parent.glob(f"{CHECKPOINT_NAME}.partial-*"):
+            with contextlib.suppress(OSError):  # left by a session cut off while writing
+                stale.unlink()
+        fingerprint = checkpoint_fingerprint(folder, run)
+        previous = checkpoint.with_name(PREVIOUS_CHECKPOINT_NAME)
+        choice = choose_checkpoint(
+            checkpoint.parent,
+            lambda path: torch.load(path, map_location="cpu"),
+            fingerprint,
+            int(train_kwargs["max_epochs"]),
+        )
+        for line in choice.lines:
+            print(line, flush=True)
+        resume = choice.state
+        if resume is not None and choice.path == previous and checkpoint in choice.rejected:
+            # The newest file is damaged: drop it, so that the next write keeps the good
+            # previous one as the fallback instead of the damaged file.
+            with contextlib.suppress(OSError):
+                checkpoint.unlink()
+
+        def rng_states() -> dict[str, Any]:
+            return {
+                "python": random.getstate(),
+                "numpy": np.random.get_state(),  # noqa: NPY002 - the global state CPA uses
+                "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+            }
+
+        def set_rng_states(states: Mapping[str, Any]) -> None:
+            random.setstate(states["python"])
+            np.random.set_state(states["numpy"])  # noqa: NPY002
+            torch.set_rng_state(states["torch"])
+            if states["cuda"] is not None and torch.cuda.is_available():
+                torch.cuda.set_rng_state_all(states["cuda"])
+
+        class CheckpointKeeper(pl.Callback):  # type: ignore[misc]
+            """Writes a checkpoint after each validation check; puts a resumed one back.
+
+            Comes before CPA's EarlyStopping and SaveBestState in the callback list, so its
+            ``on_train_end`` runs before SaveBestState loads the best weights.
+            """
+
+            def __init__(self, resume: Mapping[str, Any] | None) -> None:
+                own = resume["perturbstats"] if resume is not None else None
+                self.pending: Mapping[str, Any] | None = own
+                self.validated = False
+                self.trained = False
+                self.written = int(own["checkpoints_written"]) if own else 0
+                self.seconds_before = float(own["training_seconds"]) if own else 0.0
+                self.resumed_from: list[int] = (
+                    [*own["resumed_from_epochs"], int(own["epoch"]) + 1] if own else []
+                )
+                self.sessions = int(own["sessions"]) + 1 if own else 1
+                self.session_started = time.time()
+                self.resuming = own is not None
+                self.resumed_epoch_done = False  # the first epoch trained after resuming
+                self.resume_failures: list[str] = [
+                    *(own.get("resume_failures", []) if own else []),
+                    *inherited_resume_failures(os.environ.get(RESUME_FAILURES_ENV)),
+                ]
+
+            @staticmethod
+            def save_best(trainer: Any) -> Any:
+                found = [c for c in trainer.callbacks if isinstance(c, SaveBestState)]
+                if len(found) != 1:
+                    raise RuntimeError("expected one SaveBestState callback (CPA.train adds it)")
+                return found[0]
+
+            def restore(self, trainer: Any, pl_module: Any, *, rng: bool) -> None:
+                own = self.pending
+                assert own is not None
+                best = self.save_best(trainer)
+                best.best_module_state = own["save_best"]["best_module_state"]
+                best.best_module_metric_val = own["save_best"]["best_module_metric_val"]
+                best.epochs_since_last_check = own["save_best"]["epochs_since_last_check"]
+                from collections import defaultdict
+
+                pl_module.epoch_history = defaultdict(
+                    list, {k: list(v) for k, v in own["epoch_history"].items()}
+                )
+                recorder.rows = [dict(row) for row in own["validation_rows"]]
+                if rng:
+                    set_rng_states(own["rng"])
+                self.pending = None
+
+            def on_train_epoch_start(self, trainer: Any, pl_module: Any) -> None:
+                self.validated = False
+                self.trained = False
+                # Lightning first replays the (already finished) epoch of the checkpoint
+                # without batches; the state is put back when the next real epoch starts.
+                pending = self.pending
+                if pending is not None and trainer.current_epoch == int(pending["epoch"]) + 1:
+                    self.restore(trainer, pl_module, rng=True)
+                    if os.environ.get(FAIL_RESUME_HOOK) == "1":
+                        raise RuntimeError(f"{FAIL_RESUME_HOOK}: resuming fails (test hook)")
+
+            def on_train_batch_end(self, *args: Any) -> None:
+                self.trained = True
+
+            def on_validation_end(self, trainer: Any, pl_module: Any) -> None:
+                if not trainer.sanity_checking:
+                    self.validated = True
+
+            def on_train_epoch_end(self, trainer: Any, pl_module: Any) -> None:
+                if not self.trained:
+                    return  # the replayed epoch of a resumed checkpoint
+                epoch = int(trainer.current_epoch)
+                if should_checkpoint(
+                    self.validated, bool(trainer.should_stop), epoch, int(trainer.max_epochs)
+                ):
+                    self.write(trainer, pl_module, epoch)
+                self.resumed_epoch_done = self.resuming
+                if die_after is not None and epoch == die_after:
+                    print(f"{DIE_HOOK}: exiting after epoch {epoch} (test hook)", flush=True)
+                    sys.stderr.flush()
+                    os._exit(DIE_EXIT_CODE)
+
+            def on_train_end(self, trainer: Any, pl_module: Any) -> None:
+                if self.pending is not None:  # no epoch was left to train (not expected)
+                    self.restore(trainer, pl_module, rng=False)
+
+            def write(self, trainer: Any, pl_module: Any, epoch: int) -> None:
+                partial = checkpoint.with_name(f"{checkpoint.name}.partial-{os.getpid()}")
+                try:
+                    best = self.save_best(trainer)
+                    state = trainer._checkpoint_connector.dump_checkpoint(weights_only=False)
+                    state["perturbstats"] = {
+                        "format": CHECKPOINT_FORMAT,
+                        "fingerprint": fingerprint,
+                        "epoch": epoch,
+                        "global_step": int(trainer.global_step),
+                        "rng": rng_states(),
+                        "epoch_history": {k: list(v) for k, v in pl_module.epoch_history.items()},
+                        "validation_rows": [dict(row) for row in recorder.rows],
+                        "save_best": {
+                            "best_module_state": best.best_module_state,
+                            "best_module_metric_val": best.best_module_metric_val,
+                            "epochs_since_last_check": best.epochs_since_last_check,
+                        },
+                        "training_seconds": self.seconds_before
+                        + (time.time() - self.session_started),
+                        "checkpoints_written": self.written + 1,
+                        "resumed_from_epochs": list(self.resumed_from),
+                        "sessions": self.sessions,
+                        "resume_failures": list(self.resume_failures),
+                    }
+                    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+                    with partial.open("wb") as file:
+                        torch.save(state, file)
+                        file.flush()
+                        os.fsync(file.fileno())
+                    # The newest checkpoint becomes the fallback, then the new one takes its
+                    # place: at every moment one complete checkpoint has a known name.
+                    if checkpoint.is_file():
+                        os.replace(checkpoint, previous)
+                    os.replace(partial, checkpoint)
+                    self.written += 1
+                except Exception as error:  # a failed write must not stop the training
+                    print(
+                        f"warning: the checkpoint after epoch {epoch} could not be written "
+                        f"({type(error).__name__}: {str(error)[:200]}); training goes on.",
+                        flush=True,
+                    )
+                    with contextlib.suppress(OSError):
+                        partial.unlink(missing_ok=True)
+
+        keeper = CheckpointKeeper(resume)
+        callbacks.append(keeper)
+        resume_path = str(choice.path) if resume is not None else None
+        del resume, choice  # Lightning reads the file again; do not hold two copies
+
+        class ResumingTrainer(ScviTrainer):  # type: ignore[misc]
+            """scvi-tools' Trainer, resuming from the checkpoint (``Trainer.fit(ckpt_path)``)."""
+
+            def fit(self, *args: Any, **kwargs: Any) -> Any:
+                if resume_path is not None:
+                    kwargs["ckpt_path"] = resume_path
+                return super().fit(*args, **kwargs)
+
+        TrainRunner._trainer_cls = ResumingTrainer  # CPA.train runs scvi-tools' TrainRunner
+
+    train_kwargs["callbacks"] = callbacks
     started = time.time()
-    model.train(**train_kwargs)
+    try:
+        model.train(**train_kwargs)
+    except Exception as error:
+        if keeper is None or not keeper.resuming or keeper.resumed_epoch_done:
+            raise  # not a failure of resuming: a real error
+        _restart_without_checkpoint(error, Path(str(checkpoint_dir)), keeper.resume_failures)
     seconds = round(time.time() - started, 1)
     history = model.epoch_history
     history.to_csv(folder / "history.csv", index=False)
@@ -493,7 +1031,13 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
         "seed": seed,
         "device": "cuda" if use_gpu else "cpu",
         "gpu": torch.cuda.get_device_name(0) if use_gpu else None,
-        "training_seconds": seconds,
+        "training_seconds": round(keeper.seconds_before + seconds, 1) if keeper else seconds,
+        "training_seconds_this_session": seconds,
+        "checkpoint_dir": str(checkpoint_dir) if checkpoint_dir else None,
+        "checkpoints_written": keeper.written if keeper else 0,
+        "resumed_from_epochs": list(keeper.resumed_from) if keeper else [],
+        "sessions": keeper.sessions if keeper else 1,
+        "resume_failures": list(keeper.resume_failures) if keeper else [],
         "versions": _versions(),
         "peak_gib": _peak_gib(),
     }
@@ -504,8 +1048,18 @@ def run_fold(folder: Path) -> dict[str, Any]:  # pragma: no cover - needs CPA (C
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - CPA env only
     parser = argparse.ArgumentParser(description="Train CPA on one fold (CPA environment).")
     parser.add_argument("folder", type=Path)
+    parser.add_argument(
+        "--describe",
+        action="store_true",
+        help="print the fold's sizes, settings and versions as JSON; do not train",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.describe:
+            facts = describe(load_inputs(args.folder))
+            facts["versions"] = _versions()
+            print(json.dumps(facts))
+            return 0
         record = run_fold(args.folder)
     except InputError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -347,3 +347,131 @@ def test_test_runs_never_written_under_showcase(
     assert _main(zip_path, out, "--allow-smoke") == 2
     assert "must never be written into the repository's showcase folder" in _error(capsys)
     assert out.exists() == existed
+
+
+# Keys about Google Drive and resumed folds (Drive rework of CYTO-01) ------------------------
+
+
+def _resume_keys() -> dict[str, Any]:
+    per_fold = {
+        str(k): {
+            "epochs_run": 120,
+            "kept_model": "epoch 110 (best cpa_metric)",
+            "training_seconds": 600.0,
+            "device": "cuda",
+            "source": "trained in this session",
+            "resumed_from_epochs": [],
+        }
+        for k in range(4)
+    }
+    per_fold["1"]["source"] = (
+        "restored from files saved by hand (checked: genes, row counts, settings, versions)"
+    )
+    per_fold["3"]["resumed_from_epochs"] = [150]
+    return {
+        "cpa": {"version": "0.8.8", "hyperparameters": "package defaults", "per_fold": per_fold},
+        "drive": {
+            "used": True,
+            "restored": ["prepared data (0.57 GB in 40 s)", "fold 0"],
+            "save_failures": [],
+        },
+    }
+
+
+def test_drive_and_resume_keys_are_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zip_path = build_zip(tmp_path / "scores.zip", manifest_changes=_resume_keys())
+    out = tmp_path / "report"
+    assert _main(zip_path, out) == 0, _error(capsys)
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "fold 0: 120 epochs, kept epoch 110 (best cpa_metric), 10.0 min on cuda; trained in " \
+        "this session" in readme  # fmt: skip
+    assert "fold 1: 120 epochs" in readme and "restored from files saved by hand" in readme
+    assert "fold 3: 120 epochs" in readme
+    assert "continued after an interruption from epoch 150" in readme
+    assert (
+        "- Google Drive (finished work saved there so that a cut-off run can continue): used; "
+        "restored from it: prepared data (0.57 GB in 40 s); fold 0" in readme
+    )
+
+
+def test_old_zips_without_the_drive_keys_still_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    zip_path = build_zip(tmp_path / "scores.zip")  # the manifest of commit f6040fd's notebook
+    out = tmp_path / "report"
+    assert _main(zip_path, out) == 0, _error(capsys)
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    assert "Google Drive" not in readme
+    assert "continued after an interruption" not in readme
+    assert "continuing from a checkpoint failed" not in readme
+
+
+def test_failed_resume_is_listed_only_when_there_was_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changes = _resume_keys()
+    changes["cpa"]["per_fold"]["2"]["resume_failures"] = ["RuntimeError: CUDA error"]
+    zip_path = build_zip(tmp_path / "scores.zip", manifest_changes=changes)
+    out = tmp_path / "report"
+    assert _main(zip_path, out) == 0, _error(capsys)
+    readme = (out / "README.md").read_text(encoding="utf-8")
+    line = next(row for row in readme.splitlines() if "fold 2: 120 epochs" in row)
+    assert line.endswith(
+        "; continuing from a checkpoint failed (RuntimeError: CUDA error), so it was trained "
+        "again from epoch 0"
+    )
+    assert readme.count("continuing from a checkpoint failed") == 1
+    changes["cpa"]["per_fold"]["2"]["resume_failures"] = []  # an empty list says nothing
+    zip_path = build_zip(tmp_path / "b.zip", manifest_changes=changes)
+    assert _main(zip_path, tmp_path / "b") == 0, _error(capsys)
+    readme = (tmp_path / "b" / "README.md").read_text(encoding="utf-8")
+    assert "continuing from a checkpoint failed" not in readme
+
+
+def test_drive_not_used_and_failed_saves(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    changes = _resume_keys()
+    changes["drive"] = {"used": False, "restored": [], "save_failures": []}
+    zip_path = build_zip(tmp_path / "a.zip", manifest_changes=changes)
+    assert _main(zip_path, tmp_path / "a") == 0, _error(capsys)
+    assert "can continue): not used" in (tmp_path / "a" / "README.md").read_text(encoding="utf-8")
+    changes["drive"] = {"used": True, "restored": [], "save_failures": ["warning: x", "y"]}
+    zip_path = build_zip(tmp_path / "b.zip", manifest_changes=changes)
+    assert _main(zip_path, tmp_path / "b") == 0, _error(capsys)
+    readme = (tmp_path / "b" / "README.md").read_text(encoding="utf-8")
+    assert "used; restored from it: nothing; saves that failed: 2" in readme
+
+
+def _per_fold_change(key: str, value: Any) -> dict[str, Any]:
+    changes = _resume_keys()
+    changes["cpa"]["per_fold"]["2"][key] = value
+    return changes
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"drive": "yes"}, "drive is not a JSON object"),
+        ({"drive": {"used": "yes"}}, "drive.used is not true/false"),
+        ({"drive": {"used": True, "restored": "fold 0"}}, "drive.restored is not a list of text"),
+        ({"drive": {"used": True, "save_failures": [1]}}, "drive.save_failures is not a list"),
+        (_per_fold_change("source", 3), "cpa.per_fold.2.source is not text"),
+        (_per_fold_change("resumed_from_epochs", 150), "resumed_from_epochs is not a list"),
+        (_per_fold_change("resumed_from_epochs", ["150"]), "resumed_from_epochs is not a list"),
+        (_per_fold_change("resumed_from_epochs", [True]), "resumed_from_epochs is not a list"),
+        (_per_fold_change("resumed_from_epochs", [-1]), "resumed_from_epochs is not a list"),
+        (_per_fold_change("resume_failures", "RuntimeError: x"), "resume_failures is not a list"),
+        (_per_fold_change("resume_failures", [1]), "resume_failures is not a list of text"),
+    ],
+)
+def test_bad_drive_and_resume_keys_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changes: dict[str, Any], message: str
+) -> None:
+    zip_path = build_zip(tmp_path / "scores.zip", manifest_changes=changes)
+    out = tmp_path / "report"
+    assert _main(zip_path, out) == 2
+    assert message in _error(capsys)
+    assert not out.exists()

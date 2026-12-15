@@ -100,6 +100,7 @@ def test_kernel_cells_import_the_standard_library_only(notebook: dict[str, Any])
     allowed = {
         "ast", "csv", "datetime", "filecmp", "gc", "hashlib", "json", "os", "platform", "resource",
         "shutil", "subprocess", "sys", "time", "zipfile", "pathlib", "typing", "google",
+        "persist",  # showcase/persist.py, embedded; test_persist.py: standard library only
     }  # fmt: skip
     for cell in _code_cells(notebook):
         text = _source(cell)
@@ -273,3 +274,201 @@ def test_no_local_paths_tokens_or_email_addresses() -> None:
         r"(?i)(api[_-]?key|secret|password|token)\s*=\s*['\"]",
     ):
         assert not re.search(pattern, text), pattern
+
+
+# Google Drive, checkpoints and resuming (Drive rework of CYTO-01) ---------------------------
+
+
+def _parents(tree: ast.AST) -> dict[ast.AST, ast.AST]:
+    return {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+
+def _only_when_not_cpu_run(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+    """Whether ``node`` runs only when CPU_RUN is false (never in the smoke test or rehearsal)."""
+    child = node
+    while child in parents:
+        parent = parents[child]
+        if isinstance(parent, ast.If):
+            test = ast.unparse(parent.test)
+            if child in parent.body and "not CPU_RUN" in test and " or " not in test:
+                return True
+            if child in parent.orelse and test == "CPU_RUN":
+                return True
+        child = parent
+    return False
+
+
+def test_persist_is_embedded_byte_for_byte(notebook: dict[str, Any]) -> None:
+    expected = "%%writefile persist.py\n" + (REPO / "showcase" / "persist.py").read_text(
+        encoding="utf-8"
+    )
+    assert _source(_cell(notebook, "embedded-persist")) == expected
+    ids = [cell.get("id") for cell in notebook["cells"]]
+    assert ids.index("embedded-persist") < ids.index("steps-setup")
+    setup = _source(_cell(notebook, "steps-setup"))
+    assert "import persist" in setup
+    assert '"persist.py"' in setup
+
+
+def test_drive_is_mounted_after_the_gpu_check_and_before_installs(
+    notebook: dict[str, Any],
+) -> None:
+    tree = _first(notebook)
+    assert _literal(tree, "SAVE_TO_DRIVE") is True
+    assert _literal(tree, "DRIVE_MOUNT") == "/content/drive"
+    assert _literal(tree, "DRIVE_FOLDER") == "MyDrive/perturbstats_parse_cpa"
+    (mount,) = _calls(tree, "drive.mount")
+    gpu = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.If)
+        and ast.unparse(n.test) == "not CPU_RUN"
+        and "nvidia-smi" in ast.unparse(n)
+    ]
+    assert len(gpu) == 1
+    first_command = min(call.lineno for call in _calls(tree, "run_command"))
+    first_environment = min(call.lineno for call in _calls(tree, "make_environment"))
+    assert gpu[0].end_lineno is not None
+    assert gpu[0].end_lineno < mount.lineno < first_command < first_environment
+    first_work_dir = min(call.lineno for call in _calls(tree, "WORK.mkdir"))
+    assert mount.lineno < first_work_dir
+    parents = _parents(tree)
+    assert _only_when_not_cpu_run(mount, parents)
+    # Declined or failed: one STOPPED line that says what to do.
+    handler = parents[parents[mount]]
+    while not isinstance(handler, ast.Try):
+        handler = parents[handler]
+    messages = _stop_messages(handler)
+    assert len(messages) == 1
+    assert "allow access to Google Drive" in messages[0]
+    assert "SAVE_TO_DRIVE = False" in messages[0]
+    text = _source(_code_cells(notebook)[0])
+    assert 'os.environ.get("PERTURBSTATS_PERSIST_DIR")' in text
+    assert "MIN_DRIVE_FREE_GB = 2" in text
+    assert "probe_file.write_text" in text and "probe_file.unlink()" in text
+
+
+def test_google_colab_is_never_imported_in_cpu_runs(notebook: dict[str, Any]) -> None:
+    found = 0
+    for cell in _code_cells(notebook):
+        text = _source(cell)
+        if text.startswith("%%writefile "):
+            assert "google.colab" not in text, cell["id"]
+            continue
+        tree = ast.parse(text)
+        parents = _parents(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and str(node.module).startswith("google"):
+                found += 1
+                assert _only_when_not_cpu_run(node, parents), (cell["id"], node.lineno)
+            if isinstance(node, ast.Import):
+                assert all(not a.name.startswith("google") for a in node.names), cell["id"]
+    assert found == 2  # drive (step 1) and files (step 9)
+
+
+def test_every_stop_message_is_one_line(notebook: dict[str, Any]) -> None:
+    for cell in _code_cells(notebook):
+        text = _source(cell)
+        if text.startswith("%%writefile "):
+            continue
+        for call in _calls(ast.parse(text), "stop"):
+            assert len(call.args) == 1
+            for node in ast.walk(call.args[0]):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    assert "\n" not in node.value, (cell["id"], node.value)
+
+
+def test_steps_save_and_restore_their_work(notebook: dict[str, Any]) -> None:
+    download = _source(_cell(notebook, "download"))
+    assert 'PERSIST.restore("prepared", PREPARED_UNIT, PREPARED_FINGERPRINT)' in download
+    assert download.index("PERSIST.restore(") < download.index('"download",')
+    for name in ("X.npy", "obs.csv", "folds.json", "genes.txt", "report.json"):
+        assert f'"{name}"' in download
+    for name in ('"prepare.json"', '"download.json"', '"logs/download.txt"', '"logs/prepare.txt"'):
+        assert name in download
+    prepare = _source(_cell(notebook, "prepare"))
+    assert 'PERSIST.save("prepared", PREPARED_UNIT, PREPARED_FINGERPRINT' in prepare
+    setup = _source(_cell(notebook, "steps-setup"))
+    assert "persist.prepared_fingerprint(" in setup
+    train = _source(_cell(notebook, "train-cpa"))
+    assert "persist.fold_fingerprint(cpa_dir, run_settings, CPA_PACKAGES, CPA_PIPELINE)" in train
+    assert train.index("persist.fold_fingerprint(") < train.index("PERSIST.restore(")
+    assert train.index('"fold-inputs",') < train.index("PERSIST.restore(")
+    assert 'run_settings["checkpoint_dir"]' in train
+    assert 'run_settings["fold_fingerprint"] = fold_fp' in train
+    assert "persist.check_hand_saved(" in train
+    assert '"--describe"' in train
+    assert 'PERSIST.remove(f"folds/fold_{index}/checkpoint")' in train
+    for source in (
+        '"trained in this session"',
+        '"restored from Drive (fingerprint matched)"',
+        'f"restored from files saved by hand (checked: {persist.HAND_CHECKED})"',
+    ):
+        assert source in train
+    assert persist_checked() == "genes, row counts, settings, versions"
+    cell_eval = _source(_cell(notebook, "cell-eval"))
+    assert "persist.cell_eval_fingerprint(inputs)" in cell_eval
+    assert "PERSIST.restore(unit, unit_files, unit_fingerprint)" in cell_eval
+    assert "PERSIST.save(" in cell_eval
+    zip_cell = _source(_cell(notebook, "zip"))
+    for key in (
+        '"drive": {',
+        '"used": PERSIST.enabled',
+        '"restored": DRIVE_RESTORED',
+        '"save_failures": PERSIST.failures',
+        '"source": CPA_SOURCES[index]',
+        '"resumed_from_epochs": list(record.get("resumed_from_epochs", []))',
+    ):
+        assert key in zip_cell, key
+    assert "text_or_note(" in zip_cell  # a fold saved by hand may lack its log
+    assert 'PERSIST.save(\n    "final"' in zip_cell
+
+
+def persist_checked() -> str:
+    import persist
+
+    return persist.HAND_CHECKED
+
+
+def test_smoke_flags_and_pipeline(notebook: dict[str, Any]) -> None:
+    text = _source(_code_cells(notebook)[0])
+    assert (
+        'SMOKE_CPA_DEFAULTS = SMOKE_TEST and os.environ.get("PERTURBSTATS_SMOKE_CPA_DEFAULTS") '
+        '== "1"' in text
+    )
+    assert "if SMOKE_CPA_DEFAULTS:\n    CPA_MAX_EPOCHS = CPA_CHECK_VAL_EVERY = None" in text
+    assert 'if SMOKE_CPA_DEFAULTS:\n    RUN_SETTINGS["smoke_cpa_defaults"] = True' in text
+    assert _literal(_first(notebook), "CPA_PIPELINE") == 1
+    # The developers' interruption hook is never set by the notebook (only the embedded runner
+    # mentions it).
+    for cell in notebook["cells"]:
+        if not _source(cell).startswith("%%writefile cpa_runner.py"):
+            assert "PERTURBSTATS_TEST_DIE" not in _source(cell), cell["id"]
+            assert "PERTURBSTATS_TEST_FAIL_RESUME" not in _source(cell), cell["id"]
+
+
+def test_markdown_explains_drive_and_cut_offs(notebook: dict[str, Any]) -> None:
+    text = "".join(_source(c) for c in notebook["cells"] if c["cell_type"] == "markdown")
+    assert "No expression data leaves Colab" not in text
+    assert "The zip holds only score tables and logs, no expression data." in text
+    assert "MyDrive/perturbstats_parse_cpa/saved_by_hand/fold_<k>/" in text
+    assert "about 0.6 GB of" in text and "do not share it" in text
+    assert "delete the folder `MyDrive/perturbstats_parse_cpa`" in text
+    assert "notebook commit f6040fd" in text
+    assert "0.32" in text and "36.5 min" in text
+
+
+def test_failed_resumes_reach_the_manifest_only_when_there_were_any(
+    notebook: dict[str, Any],
+) -> None:
+    zip_cell = _source(_cell(notebook, "zip"))
+    assert '{"resume_failures": list(record["resume_failures"])}' in zip_cell
+    assert 'if record.get("resume_failures")\n                else {}' in zip_cell
+    assert 'record.get("resume_failures")' in _source(_cell(notebook, "train-cpa"))
+
+
+def test_step_5_does_not_promise_identical_gpu_results(notebook: dict[str, Any]) -> None:
+    text = _source(_cell(notebook, "step-5"))
+    assert "the result is the same as without the interruption" not in text
+    assert "On CPU a continued fold was checked to give bitwise the same result" in text
+    assert "on the GPU two runs of the same fold can differ in the last digits anyway" in text

@@ -258,6 +258,7 @@ def check_zip(path: Path, *, dataset: str, allow_smoke: bool) -> CheckedZip:
     for key, kind in (("memory", dict), ("resumed_steps", list)):
         if key in manifest and not isinstance(manifest[key], kind):
             raise ShowcaseError(f"manifest.json: {key} is not a JSON {kind.__name__}")
+    _check_resume_keys(manifest)
 
     checksums = manifest.get("sha256")
     if not isinstance(checksums, dict) or sorted(checksums) != sorted(csv_files):
@@ -289,6 +290,49 @@ def check_zip(path: Path, *, dataset: str, allow_smoke: bool) -> CheckedZip:
         for name in (first, "mean/results.csv", "linear/results.csv", "real/ceiling_results.csv"):
             _groups(name, files[name], spec.group_col)
     return CheckedZip(manifest=manifest, files=files)
+
+
+def _is_text_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _check_resume_keys(manifest: Mapping[str, Any]) -> None:
+    """Types of the keys about Google Drive and resumed CPA folds (zips from before: absent).
+
+    ``drive``: ``used`` (true/false), ``restored`` and ``save_failures`` (lists of text);
+    per fold in ``cpa.per_fold``: ``source`` (text), ``resumed_from_epochs`` (whole numbers) and,
+    only when continuing from a checkpoint failed, ``resume_failures`` (list of text).
+    """
+    drive = manifest.get("drive")
+    if drive is not None:
+        if not isinstance(drive, dict):
+            raise ShowcaseError("manifest.json: drive is not a JSON object")
+        if "used" in drive and not isinstance(drive["used"], bool):
+            raise ShowcaseError("manifest.json: drive.used is not true/false")
+        for key in ("restored", "save_failures"):
+            if key in drive and not _is_text_list(drive[key]):
+                raise ShowcaseError(f"manifest.json: drive.{key} is not a list of text")
+    cpa = manifest.get("cpa")
+    per_fold = cpa.get("per_fold") if isinstance(cpa, dict) else None
+    if not isinstance(per_fold, dict):
+        return
+    for fold, record in per_fold.items():
+        if not isinstance(record, dict):
+            continue
+        if "source" in record and not isinstance(record["source"], str):
+            raise ShowcaseError(f"manifest.json: cpa.per_fold.{fold}.source is not text")
+        if "resume_failures" in record and not _is_text_list(record["resume_failures"]):
+            raise ShowcaseError(
+                f"manifest.json: cpa.per_fold.{fold}.resume_failures is not a list of text"
+            )
+        epochs = record.get("resumed_from_epochs", [])
+        if not isinstance(epochs, list) or not all(
+            isinstance(e, int) and not isinstance(e, bool) and e >= 0 for e in epochs
+        ):
+            raise ShowcaseError(
+                f"manifest.json: cpa.per_fold.{fold}.resumed_from_epochs is not a list of "
+                "whole numbers"
+            )
 
 
 def _is_within(path: Path, folder: Path) -> bool:
@@ -540,6 +584,20 @@ def _readme_cytokine(
         [
             f"  - fold {k}: {_fact(v, 'epochs_run')} epochs, kept {_fact(v, 'kept_model')}, "
             f"{float(_fact(v, 'training_seconds')) / 60:.1f} min on {_fact(v, 'device')}"
+            + (f"; {v['source']}" if isinstance(v.get("source"), str) else "")
+            + (
+                "; continued after an interruption from epoch "
+                + ", ".join(str(e) for e in v["resumed_from_epochs"])
+                if v.get("resumed_from_epochs")
+                else ""
+            )
+            + (
+                "; continuing from a checkpoint failed ("
+                + "; ".join(v["resume_failures"])
+                + "), so it was trained again from epoch 0"
+                if v.get("resume_failures")
+                else ""
+            )
             for k, v in per_fold.items()
             if isinstance(v, Mapping)
         ]
@@ -605,6 +663,20 @@ def _readme_cytokine(
         lines.append(
             "- Results reused from an earlier, interrupted session: "
             + ("; ".join(str(step) for step in resumed) if resumed else "none")
+        )
+    drive = manifest.get("drive")
+    if isinstance(drive, Mapping):
+        restored = drive.get("restored") or []
+        failures = drive.get("save_failures") or []
+        lines.append(
+            "- Google Drive (finished work saved there so that a cut-off run can continue): "
+            + ("used" if drive.get("used") else "not used")
+            + (
+                "; restored from it: " + ("; ".join(map(str, restored)) or "nothing")
+                if drive.get("used")
+                else ""
+            )
+            + (f"; saves that failed: {len(failures)}" if failures else "")
         )
     lines += [
         "",

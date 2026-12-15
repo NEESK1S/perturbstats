@@ -182,16 +182,98 @@ above, not measured), the training time, and the actual scores.
 
 ## Running `parse_cpa.ipynb`
 
-1. **Open it in Colab** the same way as above (`notebooks/parse_cpa.ipynb`).
+1. **Open it in Colab** the same way as above (`notebooks/parse_cpa.ipynb`, branch `main`).
 2. *Runtime > Change runtime type >* **T4 GPU**, *Save*. The free T4 runtime (12.7 GB of
    memory, 2 CPUs, about 110 GB of disk) is what the notebook is built for.
-3. *Runtime > Run all*, and keep the browser tab open.
-4. At the end the browser downloads `parse_scores.zip` (if not: folder icon on the left,
-   `parse_cpa/parse_scores.zip`, right-click > *Download*). Put it in the repository at
+3. *Runtime > Run all*. Within the first minute Colab asks for **access to your Google Drive**:
+   allow it. Keep the browser tab open.
+4. **When Colab cuts the run off** (its free runtime stops after about 2 h 50 min, sometimes
+   sooner; "runtime disconnected"; or the runtime was deleted): open the notebook from `main`
+   again, *Runtime > Change runtime type >* **T4 GPU**, *Runtime > Run all*, allow Google
+   Drive again. It continues where it stopped (below). Repeat until it finishes: expect two to
+   four sessions.
+5. At the end the browser downloads `parse_scores.zip` (if not: folder icon on the left,
+   `parse_cpa/parse_scores.zip`, right-click > *Download*; a copy is also in your Drive in
+   `MyDrive/perturbstats_parse_cpa/run_<key>/final/`). Put it in the repository at
    `showcase/cytokine/parse_scores.zip`, then run
    `uv run python showcase/run_showcase.py cytokine --zip showcase/cytokine/parse_scores.zip --out showcase/cytokine`.
+6. **Delete the folder `MyDrive/perturbstats_parse_cpa`** from your Google Drive (and empty
+   Drive's bin): it is only needed until you have the zip.
 
-The notebook needs no password or key. Do not change `SMOKE_TEST` (it must stay `False`).
+The notebook needs no password or key; the only prompt is Colab's request for access to your
+Google Drive. Do not change `SMOKE_TEST` (it must stay `False`). `SAVE_TO_DRIVE = False` in the
+first code cell runs without Drive (nothing is saved; a run that is cut off starts again from
+the beginning).
+
+### Google Drive: what is saved, and continuing after a cut-off
+
+The first full Colab run (notebook commit f6040fd, 2026-12-15) trained folds 0-2 and was cut
+off by Colab's time limit in fold 3, and everything on the runtime was lost. So the notebook now
+saves each finished piece of work to `MyDrive/perturbstats_parse_cpa/run_<key>/` (the key is
+made from the settings, as for the runtime's own folder) and, on a fresh runtime, restores what
+matches instead of computing it again:
+
+| What | Saved when | Size | On a fresh runtime |
+|---|---|---|---|
+| Prepared data (`prepared/`: `X.npy`, `obs.csv`, `folds.json`, `genes.txt`, `report.json`; `prepare.json`, `download.json`, the two logs) | after step 4 | about 0.6 GB | steps 3 and 4 are skipped: no download, no preparation |
+| A fold's checkpoints (`folds/fold_<k>/checkpoint/checkpoint.pt` and the one before it, `checkpoint.previous.pt`) | while the fold trains, after every validation check (every 10 epochs, about 3 minutes) | two checkpoints, tens of MB each (about 30 MB each, estimated from the model's size on the full data: 1.9 million weights; 9.7 MB measured on the smoke test's tiny fold) | the fold continues from its last checkpoint (at most 10 epochs are redone; 20 if the newest did not reach Drive whole and the one before it is used); deleted once the fold is finished and saved |
+| A fold's CPA results (`folds/fold_<k>/result/`: predictions, settings, validation checks, history, log) | when the fold is finished | a few MB | the fold is not trained again |
+| Each cell-eval run (`cell_eval/<donor>/<model>/`: 4 score tables, `finished.json`, log) | after the run | small | the run is not repeated if its input files are byte-identical |
+| The zip (`final/parse_scores.zip`) | after step 8 | 0.5 MB | |
+
+Every saved piece has a `complete.json`, written last, with a fingerprint (a SHA-256 of what it
+was made from: the run's settings key and the data scripts for the prepared data; for a fold its
+input files, training settings, the CPA package pins and a pipeline number; for a cell-eval
+run its two input files) and the size and SHA-256 of every file. A restore copies the files,
+checks every size and SHA-256, and is used only if the fingerprint matches; anything else (no
+`complete.json`, another fingerprint, a damaged file) is ignored with one line saying why, and
+that piece is computed again. Saving is best-effort: after the first check that the folder can
+be written (step 1), a save that fails (full Drive, an I/O error) prints one warning line, is
+listed in the manifest (`drive.save_failures`), and the run goes on.
+
+**The Drive folder holds about 0.6 GB of prepared expression values derived from Parse's data
+(CC BY-NC 4.0), in your own Drive only.** Do not share the folder, and delete it once you have
+the zip. The zip itself still holds only score tables and logs, no expression data.
+
+**A checkpoint gives the same result as an uninterrupted fold.** It holds everything the
+training depends on (weights, the three optimizers and learning-rate schedulers, the epoch and
+step counters, early stopping's and the best-model keeper's state, the epoch history, the random
+number generators' states). Interrupted-then-resumed folds were checked to be bitwise identical
+to uninterrupted ones on CPU (see "What was and was not tested"). On the GPU, CUDA's own
+non-determinism means two runs of the same fold, interrupted or not, may differ in the last
+digits.
+
+**Two checkpoints, and a way out.** Google Drive uploads files in the background, so a runtime
+killed during or just after a checkpoint is written can leave the newest one missing or cut
+short on Drive. The runner therefore keeps the checkpoint before it (`checkpoint.previous.pt`,
+a complete state from one validation check earlier): if `checkpoint.pt` is missing, unreadable
+or does not match, a warning line says so and the previous one is used; only if both fail does
+the fold train from epoch 0. If continuing from a checkpoint itself fails (an error while
+PyTorch Lightning puts the state back, or in the first epoch after it; resuming on a GPU could
+not be tested here), the runner prints the error and `warning: continuing from the checkpoint
+failed (...); the checkpoint is set aside and this fold is trained from epoch 0`, renames both
+checkpoints to `*.failed` and starts itself again in a fresh process, so the fold is trained as
+if never interrupted and the next *Run all* does not hit the same error. The manifest then lists
+the error under `cpa.per_fold.<k>.resume_failures`, and the reader's README mentions it.
+
+**Folds saved by hand.** If you downloaded the files of finished folds from a cut-off run
+(folder icon: `parse_cpa/run_<key>/folds/fold_<k>/cpa_input/predictions.npz` and
+`cpa_settings.json`; if you have them, `validation_checks.csv` and
+`parse_cpa/run_<key>/logs/cpa_fold_<k>.txt`), upload them, names unchanged, to
+`MyDrive/perturbstats_parse_cpa/saved_by_hand/fold_<k>/` (one folder per fold number) before
+*Run all*. Such a fold is used instead of training it again only if all of these hold: the
+genes in `predictions.npz` are the fold's genes in the same order; its shape is (requests,
+genes) and every value is finite; and in `cpa_settings.json` the row counts (training and
+validation), number of genes and requests, the seed, CPA's fixed settings, the training
+arguments (epochs, validation interval, GPU), the package versions of the CPA environment and
+the device (`cuda`) equal what the notebook would use now. Otherwise a line names the check
+that failed and the fold is trained. A fold without `validation_checks.csv` or its log is fine:
+the zip's `logs/cpa_training.txt` then says "not saved" for that part. The manifest names each
+fold's source (`cpa.per_fold.<k>.source`): trained in this session, restored from Drive
+(fingerprint matched), or restored from files saved by hand (checked: genes, row counts,
+settings, versions); `resumed_from_epochs` lists the epoch a fold continued from after each
+interruption; `resume_failures` (only when there were any) the errors of failed attempts to
+continue.
 
 **Data and credit.** "10 Million Human PBMCs in a Single Experiment", Parse Biosciences,
 https://www.parsebiosciences.com/datasets/10-million-human-pbmcs-in-a-single-experiment/,
@@ -202,10 +284,10 @@ runtime only; the repository keeps only the derived score tables, with this cred
 
 | Step | What | Why |
 |---|---|---|
-| 1 | GPU check (`nvidia-smi`) before anything is installed or downloaded; disk and memory checks; two `uv` environments: cell-eval 0.8.2 + pdex 0.3.0 on Python 3.12 (also runs the data steps and baselines) and CPA on Python 3.10 with all 257 packages pinned (`showcase/cpa_requirements.txt`); CPA's own PyTorch must see the GPU | cpa-tools 0.8.8 needs Python < 3.11, numpy < 1.24, anndata < 0.10 and an old PyTorch; it cannot share an environment with cell-eval. `pyarrow` is pinned below 15 because ray 2.9.3 (a CPA dependency) fails to import with newer versions. |
+| 1 | GPU check (`nvidia-smi`) before anything is installed or downloaded; then Google Drive is mounted (Colab asks for access) and its folder checked (written, read back, deleted; free space shown, a warning below 2 GB); disk and memory checks; two `uv` environments: cell-eval 0.8.2 + pdex 0.3.0 on Python 3.12 (also runs the data steps and baselines) and CPA on Python 3.10 with all 257 packages pinned (`showcase/cpa_requirements.txt`); CPA's own PyTorch must see the GPU | cpa-tools 0.8.8 needs Python < 3.11, numpy < 1.24, anndata < 0.10 and an old PyTorch; it cannot share an environment with cell-eval. `pyarrow` is pinned below 15 because ray 2.9.3 (a CPA dependency) fails to import with newer versions. |
 | 3 | Fetch only the needed members of the 6.2 GB Parse "Pseudobulks" zip by HTTP range requests: the cytokine file and the `PBS_by_well` file of every fine cell type except Platelet (about 1,670 files, 4.6 GB) | The merged types (B_cell, CD4_T_cell, CD8_T_cell, Mono, NK) are sums of the fine ones (checked: their cell counts are the fine types' sums within 0-20%), so using both would count cells twice. Every fine type is fetched because the filters need the cell counts inside the files. Each file: CRC-32 checked, written under a temporary name, renamed when complete. |
 | 4 | **D4 filters**, **D3** normalisation, **D5** folds, **D6** genes | see below |
-| 5 | Train CPA, one model per fold, in its own process | |
+| 5 | Train CPA, one model per fold, in its own process, with a checkpoint on Drive after every validation check | Colab's free runtime ends after about 2 h 50 min; one fold can take over 2 hours |
 | 6 | Mean and linear baselines; CPA's deltas; the files cell-eval scores (**D2**) | |
 | 7 | cell-eval once per test donor and model (12 x 3 = 36 runs), with the ceiling (**D8**) | |
 | 8 | Combine into one table per model with a `donor` column; zip | |
@@ -266,8 +348,19 @@ in the manifest and the reader's README).
 
 ### Time, disk and memory
 
+**Measured on Colab** (Jimmy's first full run, notebook commit f6040fd, free T4, 2 CPUs):
+steps 1-4 together about 50 minutes (installs, 4.3 GB download, preparation). CPA about 0.32
+minutes per epoch (an epoch of 64 batches takes about 19 s): fold 0, 120 epochs in 36.5 min
+(kept epoch 19); fold 1, 120 epochs in 36.1 min (kept epoch 19); fold 2, 140 epochs in 44.5 min
+(kept epoch 39); fold 3 was still improving at epoch 149 when the runtime ended, after about
+2 h 50 min. CPA runs at most 400 epochs and stops 100 epochs (10 checks) after its best
+validation check, so one fold takes 30 minutes to about 2 h 10 min. In all, expect 3-7 hours of
+running over two to four Colab sessions; each new session repeats the installs (step 1) and
+restores the rest from Drive (time measured in the CPU rehearsal below).
+
 Measured in the development session (4 CPUs, 15 GB, no GPU), in the full-data CPU rehearsal
-(CPA trained for 1 epoch) unless said otherwise; the Colab column is an estimate.
+(CPA trained for 1 epoch) unless said otherwise; the Colab column of the table is the
+estimate made before the Colab run.
 
 | Step | Measured (rehearsal, CPU) | Estimate on a free T4 runtime |
 |---|---|---|
@@ -278,7 +371,7 @@ Measured in the development session (4 CPUs, 15 GB, no GPU), in the full-data CP
 | 6 | 10 s for the 4 folds; peak 1.3 GiB | under a minute |
 | 7 | 36 cell-eval runs, 0.23-0.26 min each with 4 threads (9 min in all); peak 1.6 GiB | 15-25 min with 2 CPUs |
 | 8 | 1 s; the zip is 0.5 MB | seconds |
-| all | 20 min | about 2-4 h |
+| all | 20 min | about 2-4 h (measured since: 3-7 h, above) |
 
 What the rehearsal kept: 11 of 19 fine cell types (CD14_Mono, CD4_Memory_T_cell,
 CD4_Naive_T_cell, CD8_Memory_T_cell, CD8_Naive_T_cell, Intermediate_B_cell, MAIT, NK_CD56hi,
@@ -309,7 +402,15 @@ checks that 2.5-3 GiB are free. CPA on a GPU (CUDA's host memory) was not measur
 | `STOPPED: The CPA environment has other versions than pinned ...` / `cpa-tools ... found, 0.8.8 needed.` | A broken install | As above. |
 | `STOPPED: The download failed (exit code ...)` / `Preparing the data failed` / `CPA for fold ... failed` / `The predictions of fold ... failed` | The step's own `error: ...` line is printed above it (for example `the Parse zip has ... bytes, expected ...` when Parse replaced the file, or a failed range request) | *Run all* again (finished files are kept); if it fails at the same place, save the output and report it. |
 | `STOPPED: cell-eval failed for ...` / `cell-eval could not compute ... metric(s)` / `cell-eval wrote no ...` / `cell-eval scored other cytokines ...` / `... differs between the cpa and ... runs` | A cell-eval problem; its log is printed above | Save the output and report it. |
-| Colab disconnects or restarts | Idle tab or free-tier limits | *Run all* again: downloaded files, the prepared data, each fold's CPA model and predictions and each cell-eval run are kept and skipped (`parse_cpa/run_<key>/`, keyed on the settings). |
+| `STOPPED: Google Drive was not mounted (...)` | Drive access was declined, or the mount failed | *Run all* again and allow access to Google Drive, or set `SAVE_TO_DRIVE = False` in the first code cell (nothing is saved; a cut-off run starts from the beginning). |
+| `STOPPED: The folder ... cannot be written (...)` | Drive is full or not writable | Free space in Google Drive, then *Run all*; or `SAVE_TO_DRIVE = False`. |
+| `WARNING: only ... GiB free on Google Drive` | Less than 2 GB free there | Free some space if you can; the run goes on, and a save that does not fit only means that part is computed again after a cut-off. |
+| `warning: ... could not be saved to ...` | A save to Drive failed (full Drive, I/O error) | Nothing; the run goes on (listed in the manifest's `drive.save_failures`). |
+| `... on Google Drive: not used (...)` / `Fold <k>: the files saved by hand are not used (...)` | A saved piece does not match this run (other settings, damaged file) or a hand-saved fold failed a check | Nothing; that part is computed again. |
+| `warning: the checkpoint ... is not used (...)` / `... cannot be read ...` | The fold's newest checkpoint is damaged, missing or from other inputs | Nothing; the one before it (`checkpoint.previous.pt`) is tried, and if that fails too the fold trains from epoch 0. |
+| `warning: continuing from the checkpoint failed (...)` with an error above it | Putting the checkpoint back failed (for example on the GPU) | Nothing; the checkpoints are renamed to `*.failed` and the fold trains again from epoch 0 in the same step. If it happens, tell the developers (the zip's log has the error). |
+| Colab cuts the run off (time limit, "runtime disconnected", runtime deleted) | Free-tier limits | Open the notebook again, T4 GPU, *Run all*, allow Drive: it continues where it stopped (see "Google Drive" above). |
+| Colab disconnects or restarts, the runtime is still there | Idle tab | *Run all* again: downloaded files, the prepared data, each fold's CPA model and predictions and each cell-eval run are kept and skipped (`parse_cpa/run_<key>/`, keyed on the settings). |
 
 ### What was and was not tested
 
@@ -336,19 +437,68 @@ had always passed `max_epochs=1`, so CPA's default was never used here. Fixed in
 (epochs and validation interval left to the defaults: 400 epochs, a check every 10) on the smoke
 test's two tiny folds (44 training rows each, CPU, about 9 s per fold): the old runner fails with
 that assertion, the fixed one finishes, and its outputs pass through steps 6-8 and the reader.
+
+**Google Drive and checkpoints (2026-12-15, CPU, a local folder standing in for Drive with
+`PERTURBSTATS_PERSIST_DIR`).** Smoke test with a persist folder, then a fresh runtime (new work
+folder, same persist folder): nothing downloaded, prepared, trained or evaluated (prepared
+data, both folds and all 6 cell-eval runs restored; 18 s instead of 2 min), `results.csv` and
+`ceiling_results.csv` byte-identical to a run without Drive, the manifest and the reader's
+README list what was restored. The inputs of cell-eval (`.h5ad` files) and every other file
+made before it are byte-identical across two fresh runs, so cell-eval runs are restored by the
+hashes of their inputs. With CPA's real settings on the tiny folds
+(`PERTURBSTATS_SMOKE_CPA_DEFAULTS=1`), fold 1 killed after epoch 150 (the notebook stops with
+one line), then a fresh runtime: fold 0 restored, fold 1 continued from epoch 150, and both
+folds' `predictions.npz` and validation checks byte-identical to a run never interrupted.
+Folds saved by hand: accepted with all files and with only the two essential ones (the zip's
+log then says "not saved" for the missing ones); refused, and trained, with the genes in
+another order and with another seed in `cpa_settings.json`. The **rehearsal** with a persist
+folder (41 min here, CPU shared with other tests; the prepared data, 0.57 GB, saved in 1 s),
+then a fresh runtime: everything restored in 35 s (prepared data in 1 s on a local disk;
+Google Drive will be slower), all 8 score tables byte-identical, 15 files in the zip. On
+Drive the rehearsal left 0.63 GB (prepared data 0.54 GB, 4 folds 89 MB, cell-eval 4 MB). The
+fresh-runtime rehearsal needed the notebook's free-disk minimum lowered from 30 to 20 GiB in
+the test copy (this machine had 26 GiB free; a Colab runtime has far more).
+`cpa_runner.py` on the toy folds (CPA's real settings, 400 epochs, a check every 10, 4 CPU
+threads; equivalence script kept by the developers), compared bitwise with the runner of the
+first Colab run (predictions, validation checks, epoch history), for each of the two folds:
+checkpoints off and on; interrupted after epoch 5, 19, 25, 203, 389, 395 and 399; killed with
+`kill -9` at random moments three times in a row; interrupted four times in one fold; the
+newest checkpoint truncated, garbage, empty or deleted (continued from `checkpoint.previous.pt`,
+epoch 10); both checkpoints truncated or deleted, or made from other settings (trained from
+epoch 0); continuing made to fail with `PERTURBSTATS_TEST_FAIL_RESUME=1` (one warning, both
+checkpoints renamed to `*.failed`, the runner restarted itself and trained from epoch 0,
+`resume_failures` has one entry). Every case gave identical outputs. Early stopping across an
+interruption (a check every epoch, patience 8: stops at epoch 8; interrupted after epoch 5
+with early stopping's counter at 5) gave the identical run, and a negative control (the counter
+reset to 0 in the checkpoint) did not, which shows the restored state is used. A checkpoint of
+the tiny fold is 9.7 MB; for the full data about 30 MB is expected (1.9 million weights).
 Not tested: the GPU, CUDA, CPA's training time and its real training (the rehearsal trains 1
-epoch, which keeps CPA's untrained initial weights), and the actual scores.
+epoch, which keeps CPA's untrained initial weights), the actual scores, a real Google Drive
+(`drive.mount`, its speed and its background upload) and continuing from a checkpoint on the
+GPU (bitwise equality is only claimed for CPU).
 
 ### For developers: smoke test and rehearsal
 
 As for the Norman notebook (`PERTURBSTATS_SMOKE_TEST=1`, run outside the repository; then
 `showcase/run_showcase.py cytokine ... --allow-smoke` with an `--out` outside `showcase/`).
-`PERTURBSTATS_CELL_EVAL=/path/to/cell-eval` and `PERTURBSTATS_CPA_PYTHON=/path/to/python`
-reuse existing environments. `PERTURBSTATS_REHEARSAL=1` runs the full data on CPU with CPA
-trained for 1 epoch; its zip is refused by the reader without `--allow-smoke`. Delete the
-rehearsal's `cpa_model/` folders afterwards. After editing `showcase/cytokine.py`,
-`showcase/cpa_runner.py`, `showcase/baselines.py` or `showcase/cpa_requirements.txt`, run
-`python scripts/build_notebooks.py` (a test fails until then).
+`PERTURBSTATS_CELL_EVAL=/path/to/cell-eval` and `PERTURBSTATS_CPA_PYTHON=/path/to/python` reuse
+existing environments. `PERTURBSTATS_PERSIST_DIR=/some/folder` stands in for Google Drive in any
+mode (without it the smoke test and the rehearsal save nothing and never import `google.colab`);
+to test a fresh runtime, delete `parse_cpa/run_*` and `parse_cpa/data` in the work folder, keep
+the persist folder, and run again. `PERTURBSTATS_SMOKE_CPA_DEFAULTS=1` (smoke test only) trains
+CPA with the real settings (400 epochs on the tiny folds, a check every 10; about 10 s per fold)
+instead of 1 epoch. `PERTURBSTATS_TEST_DIE_AFTER_EPOCH=N` (or `N@fold_1`: that fold only) makes
+`cpa_runner.py` exit at the end of epoch N, after that epoch's checkpoint, to test
+interruptions; `PERTURBSTATS_TEST_FAIL_RESUME=1` makes continuing from an accepted checkpoint
+fail (a RuntimeError at the start of the first resumed epoch), to test the way out; neither is
+ever set in Colab. After a change to what `cpa_runner.py` computes, raise `CPA_PIPELINE` in the
+notebook, so that folds saved on Drive by the older runner are trained again (the runner's text
+itself is deliberately not part of a fold's fingerprint). `PERTURBSTATS_REHEARSAL=1` runs the
+full data on CPU with CPA trained for 1 epoch; its zip is refused by the reader without
+`--allow-smoke`. Delete the rehearsal's `cpa_model/` folders afterwards. After editing
+`showcase/cytokine.py`, `showcase/cpa_runner.py`, `showcase/persist.py`, `showcase/baselines.py`
+or `showcase/cpa_requirements.txt`, run `python scripts/build_notebooks.py` (a test fails until
+then).
 
 ## For developers: the smoke test
 

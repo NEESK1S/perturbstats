@@ -2,9 +2,10 @@
 
 The notebooks cannot clone the private repository, so they carry copies of repository files in
 ``%%writefile`` cells (``showcase/baselines.py``, and for the cytokine notebook also
-``showcase/cytokine.py`` and ``showcase/cpa_runner.py``), and the cytokine notebook carries the
-pinned package list of its CPA environment (``showcase/cpa_requirements.txt``) as the tuple
-``CPA_PACKAGES`` in its first code cell. This script
+``showcase/cytokine.py``, ``showcase/cpa_runner.py`` and ``showcase/persist.py``), and the
+cytokine notebook carries the pinned package list of its CPA environment
+(``showcase/cpa_requirements.txt``) as the tuple ``CPA_PACKAGES`` in its first code cell. This
+script
 
 - rewrites those cells from the current repository files (byte for byte),
 - rewrites the ``CPA_PACKAGES = (...)`` block from the requirements file (one quoted pin per
@@ -39,6 +40,7 @@ EMBEDS: Final[dict[str, dict[str, tuple[str, str]]]] = {
         "embedded-baselines": ("baselines.py", "showcase/baselines.py"),
         "embedded-cytokine": ("cytokine.py", "showcase/cytokine.py"),
         "embedded-cpa-runner": ("cpa_runner.py", "showcase/cpa_runner.py"),
+        "embedded-persist": ("persist.py", "showcase/persist.py"),
     },
 }
 """Notebook -> its embedded-file cells."""
