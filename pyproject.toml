@@ -1,6 +1,6 @@
 [project]
 name = "perturbstats"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Tells a model builder whether model A really beats model B on cell-eval scores."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -75,6 +75,13 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/perturbstats"]
+
+# The source distribution holds only what is needed to build and describe the package. Internal
+# working files (notes, checklists, notebooks, scripts, tests) do not belong in it, and the
+# showcase score tables are derived from Parse's CC BY-NC 4.0 data, so they must not ship in an
+# MIT-licensed package.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/perturbstats", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]

@@ -32,7 +32,7 @@ Outputs: a table (CSV, one row per metric), a Markdown summary and a forest plot
 
 ## Install
 
-v0.1 is not released yet, and the package is not on PyPI. Install it from a clone:
+v0.1.0 is not on PyPI yet. Install it from a clone:
 
 ```bash
 git clone https://github.com/NEESK1S/perturbstats.git
@@ -277,13 +277,14 @@ Parse's licence.
   to complex perturbations in high-throughput screens." Mol Syst Biol 19(6):e11517 (2023).
   https://doi.org/10.15252/msb.202211517
 
-**perturbstats.** Po-Kuan Lee. perturbstats (version 0.1, under development).
+**perturbstats.** Po-Kuan Lee. perturbstats (version 0.1.0).
 https://github.com/NEESK1S/perturbstats
 
 ## Status
 
-Under development; v0.1 is not released. Showcase results on Norman et al. 2019 and on the Parse
-cytokine atlas are under [Showcase results](#showcase-results).
+v0.1.0 is prepared (see [CHANGELOG.md](CHANGELOG.md)) but not yet published on PyPI. Showcase
+results on Norman et al. 2019 and on the Parse cytokine atlas are under
+[Showcase results](#showcase-results).
 
 ## Development
 
