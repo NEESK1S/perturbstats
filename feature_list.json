@@ -305,6 +305,6 @@
       "`uv build` succeeds",
       "Final line of claude-progress.txt: 'WAITING_FOR_JIMMY: v0.1.0 ready; publishing and making the repo public are yours'"
     ],
-    "passes": false
+    "passes": true
   }
 ]
