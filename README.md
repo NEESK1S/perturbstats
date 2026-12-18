@@ -113,6 +113,140 @@ donors are resampled together.
 - How the statistics were checked on simulated data with a known answer:
   [docs/validation.md](docs/validation.md).
 
+## Showcase results
+
+perturbstats was run on two real datasets: a development set (Norman et al. 2019, with GEARS)
+and a headline set (the Parse cytokine atlas, with CPA). All training ran in the Colab notebooks
+in [notebooks/](notebooks/README.md). Each set's folder under [showcase/](showcase/) holds the
+score-table zip written by the notebook, a README with the run's facts, and for each comparison
+`table.csv`, `summary.md` and `forest.png`. Model A is always the model (GEARS or CPA) and model
+B the baseline, so a positive gap means the model is better. To make the tables and plots again
+from the zips:
+
+```bash
+python showcase/run_showcase.py norman --zip showcase/norman/norman_scores.zip --out showcase/norman
+python showcase/run_showcase.py cytokine --zip showcase/cytokine/parse_scores.zip --out showcase/cytokine
+```
+
+### Development set: Norman et al. 2019
+
+GEARS against the mean-response baseline and the linear (additive) baseline on Norman et al.
+2019 (K562, CRISPR activation): 97 held-out perturbations (GEARS's `simulation` split, seed 1),
+GEARS trained for 20 epochs on a Colab T4, 23 metrics compared. Run facts:
+[showcase/norman/README.md](showcase/norman/README.md).
+
+![Forest plot: GEARS minus the linear baseline on 23 cell-eval metrics, Norman et al. 2019](showcase/norman/gears_vs_linear/forest.png)
+
+<details>
+<summary>GEARS vs the mean-response baseline (forest plot)</summary>
+
+![Forest plot: GEARS minus the mean-response baseline on 23 cell-eval metrics, Norman et al. 2019](showcase/norman/gears_vs_mean/forest.png)
+
+</details>
+
+Tables and summaries: vs the linear baseline
+[table.csv](showcase/norman/gears_vs_linear/table.csv) and
+[summary.md](showcase/norman/gears_vs_linear/summary.md); vs the mean-response baseline
+[table.csv](showcase/norman/gears_vs_mean/table.csv) and
+[summary.md](showcase/norman/gears_vs_mean/summary.md).
+
+Against the mean-response baseline, GEARS is better on 9 of 23 metrics, the baseline on 6, and
+there is no clear difference on 8. 3 wins hold up (3 for GEARS, 0 for the baseline): the three
+discrimination scores (`discrimination_score_l1`, `discrimination_score_l2`,
+`discrimination_score_cosine`), where GEARS scores 0.722 to 0.743 and the baseline 0.503 to
+0.507, gaps +0.219 to +0.236. GEARS's other six wins (`de_direction_match`,
+`de_spearman_lfc_sig`, `de_sig_genes_recall`, `pearson_delta`, `mse`, `mse_delta`) and all six
+of the baseline's wins are within data noise. For example, GEARS is better on `pearson_delta` by
++0.0401 (95% range 0.005 to 0.0766), but the noise on that metric is 0.049. Against the linear
+baseline, GEARS is better on 4 of 23 metrics, the baseline on 11, and there is no clear
+difference on 8. 2 wins hold up (1 for GEARS, 1 for the baseline): `discrimination_score_l1` for
+GEARS (gap +0.0902, 95% range 0.0356 to 0.147, noise 0.00261) and `pearson_delta` for the
+linear baseline (gap -0.0858, 95% range -0.117 to -0.0549, noise 0.049). The gap on
+`discrimination_score_l2` is beyond data noise in size, but its verdict is no clear difference,
+so it is not a win. GEARS's other three wins (the differential-expression scores) and the
+baseline's other ten wins are within data noise.
+
+### Headline set: Parse 10M PBMC cytokine atlas
+
+CPA against the same two baselines on the Parse Biosciences 10M PBMC cytokine atlas. Whole
+donors were held out: 4 folds of 3 test donors, so each of the 12 donors was predicted once, by
+models fitted without any of its cytokine-treated samples. A row is one test donor and one
+cytokine: 1,044 rows (12 donors and 87 cytokines), each scored on the pseudobulk profiles of 11
+cell types. Resampling is grouped by donor (`--group-col donor`, 12 groups); 23 metrics
+compared. Run facts: [showcase/cytokine/README.md](showcase/cytokine/README.md).
+
+![Forest plot: CPA minus the linear baseline on 23 cell-eval metrics, Parse cytokine atlas](showcase/cytokine/cpa_vs_linear/forest.png)
+
+<details>
+<summary>CPA vs the mean-response baseline (forest plot)</summary>
+
+![Forest plot: CPA minus the mean-response baseline on 23 cell-eval metrics, Parse cytokine atlas](showcase/cytokine/cpa_vs_mean/forest.png)
+
+</details>
+
+Tables and summaries: vs the linear baseline
+[table.csv](showcase/cytokine/cpa_vs_linear/table.csv) and
+[summary.md](showcase/cytokine/cpa_vs_linear/summary.md); vs the mean-response baseline
+[table.csv](showcase/cytokine/cpa_vs_mean/table.csv) and
+[summary.md](showcase/cytokine/cpa_vs_mean/summary.md).
+
+Against the linear baseline, CPA is better on 0 of 23 metrics, the baseline on 23, and there is
+no clear difference on 0. 9 wins hold up (0 for CPA, 9 for the baseline): `de_direction_match`,
+`de_spearman_lfc_sig`, `roc_auc`, `pearson_delta`, `mse`, `mse_delta` and the three
+discrimination scores (`discrimination_score_l1`, `discrimination_score_l2`,
+`discrimination_score_cosine`). On `pearson_delta`, for example, CPA averages 0.121 and the
+linear baseline 0.644: gap -0.523 (95% range -0.578 to -0.452, noise 0.182). The other 14 wins
+(the ten overlap and precision metrics, `de_sig_genes_recall`, `pr_auc`, `mae`, `mae_delta`) are
+within data noise: repeatable, but smaller than the disagreement between two halves of the real
+data on those metrics. Against the mean-response baseline, CPA is better on 5 of 23 metrics, the
+baseline on 11, and there is no clear difference on 7. 4 wins hold up (1 for CPA, 3 for the
+baseline): CPA's `discrimination_score_cosine`, by a small gap of +0.0108 (95% range 0.00353 to
+0.0192, noise 0.00232), and the baseline's `de_direction_match`, `de_spearman_lfc_sig` and
+`mse`. All other wins, on either side, are within data noise.
+
+### Limitations
+
+- One split and one training run per model. The 95% ranges cover which perturbations (and, for
+  the cytokine set, which donors) were tested, not the randomness of training or of the split.
+- No tuning. GEARS ran its 20 epochs with fixed settings, and CPA ran with the cpa-tools 0.8.8
+  package defaults. CPA's own early stopping kept the models of epochs 19, 19, 39 and 149 in
+  the 4 folds, and its discrimination scores (0.509, 0.509 and 0.517) are close to those of the
+  mean-response baseline (0.506), which predicts the same response for every cytokine: CPA's
+  predictions barely tell the cytokines apart. A tuned or longer-trained CPA may do better. The
+  showcase shows how perturbstats reads a comparison; it is not a verdict on GEARS or CPA.
+- The cytokine set is scored on pseudobulk profiles, not single cells: cell-eval's "cells" of a
+  cytokine are a donor's 11 cell-type pseudobulks. Parse describes the atlas as 90 cytokines;
+  the pseudobulk files the notebook reads hold 87 plus the PBS control, and the notebook's
+  filters removed none of them, but they kept only the 11 cell types that have enough cells in
+  nearly every sample. Each fold uses 2,000 genes chosen from the non-test donors only. Scores
+  are on responses: from each real profile the mean of the same donor's control (PBS) wells of
+  that cell type is subtracted and a common per-donor base added back, and a model's prediction
+  is that base plus its predicted response (for CPA, the donor's own PBS wells passed through
+  CPA with the cytokine's label, minus the same control mean), with values below 0 set to 0.
+  Details: [notebooks/README.md](notebooks/README.md).
+- With 12 donors as groups there are 4,096 sign patterns, so the smallest possible two-sided
+  p-value is about 0.0005.
+- To fit the free Colab memory, GEARS built its cell graphs when needed, each perturbed cell
+  paired with a control cell drawn as GEARS draws it; only that random draw differs from GEARS's
+  own run, and no training cells or batches were left out
+  ([showcase/norman/README.md](showcase/norman/README.md)).
+- The noise comparison rests on cell-eval's real-versus-real ceiling. For the cytokine set
+  perturbstats warns that 5 metrics (`de_direction_match`, `de_spearman_lfc_sig`,
+  `de_sig_genes_recall`, `pr_auc`, `roc_auc`) have a ceiling for only some rows (511 of 1,044).
+  5 cell-eval columns are not compared, because they are one number for the whole run or not
+  scores; each summary lists them under "Not compared".
+
+### Data and credits
+
+- Norman et al. 2019 (K562, CRISPR activation); the full reference is under
+  [Citing](#citing).
+- Parse Biosciences, "10 Million Human PBMCs in a Single Experiment",
+  https://www.parsebiosciences.com/datasets/10-million-human-pbmcs-in-a-single-experiment/ ,
+  licensed CC BY-NC 4.0 (non-commercial). This repository holds no Parse expression data, only
+  the download-and-train notebook and the derived score tables. Anyone using the data must
+  follow Parse's licence.
+- cell-eval, GEARS and CPA: see [Citing](#citing).
+
 ## Citing
 
 If you use perturbstats, please also cite the tools and data it builds on.
@@ -134,7 +268,7 @@ Licensed CC BY-NC 4.0 (non-commercial). This repository does not contain or redi
 Parse data, only download scripts and derived score tables. Anyone using the data must follow
 Parse's licence.
 
-**Models in the planned showcase.**
+**Models in the showcase.**
 
 - GEARS: Roohani Y, Huang K, Leskovec J. "Predicting transcriptional outcomes of novel
   multigene perturbations with GEARS." Nat Biotechnol 42(6):927-935 (2024).
@@ -149,7 +283,7 @@ https://github.com/NEESK1S/perturbstats
 ## Status
 
 Under development; v0.1 is not released. Showcase results on Norman et al. 2019 and on the Parse
-cytokine atlas will be added here.
+cytokine atlas are under [Showcase results](#showcase-results).
 
 ## Development
 

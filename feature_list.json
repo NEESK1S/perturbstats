@@ -295,7 +295,7 @@
       "Every number in the README matches a file in showcase/",
       "The lead re-reads the README against SPEC.md and records the check in claude-progress.txt"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "REL-02",
