@@ -11,7 +11,7 @@ The repo is already set up (private, files on main). Everything below happens on
 Paste this as your first message. Setting a goal starts the work by itself.
 
 ```
-/goal Read CLAUDE.md, SPEC.md and claude-progress.txt, run `bash init.sh`, then work through feature_list.json in order exactly as CLAUDE.md says, with the coder subagent writing the code. The goal is met when the output of `python scripts/checklist_status.py` shown in this conversation says "All items pass", or when the last claude-progress.txt line you printed starts with WAITING_FOR_JIMMY, or after 150 turns.
+/goal Read CLAUDE.md, SPEC.md and claude-progress.txt, run `bash init.sh`, then work through dev/feature_list.json in order exactly as CLAUDE.md says, with the coder subagent writing the code. The goal is met when the output of `python scripts/checklist_status.py` shown in this conversation says "All items pass", or when the last claude-progress.txt line you printed starts with WAITING_FOR_JIMMY, or after 150 turns.
 ```
 
 ## Where it will stop for you

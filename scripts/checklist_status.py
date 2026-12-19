@@ -4,7 +4,8 @@
 import json
 from pathlib import Path
 
-items = json.loads((Path(__file__).resolve().parent.parent / "feature_list.json").read_text())
+checklist = Path(__file__).resolve().parent.parent / "dev" / "feature_list.json"
+items = json.loads(checklist.read_text())
 done = [i for i in items if i["passes"]]
 todo = [i for i in items if not i["passes"]]
 print(f"Checklist: {len(done)}/{len(items)} passing.")

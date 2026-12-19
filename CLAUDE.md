@@ -5,14 +5,14 @@ A Python library that tells a model builder whether model A really beats model B
 ## Start of every sitting
 1. Run `bash init.sh` (sets up the environment and runs the tests).
 2. Read the last 30 lines of claude-progress.txt and `python scripts/checklist_status.py`.
-3. Pick the first item in feature_list.json with `"passes": false`. Work on that one item only.
+3. Pick the first item in dev/feature_list.json with `"passes": false`. Work on that one item only.
 
 ## Roles
 - You (the lead, Fable) plan, review and verify. You do not write large amounts of code yourself.
 - Hand code-writing to the `coder` subagent (Opus) with a precise brief: the checklist item id, the files to touch, and the verify steps.
 - After the coder returns, you read the diff, run the verify steps yourself, and only then mark the item passing.
 
-## Rules for feature_list.json
+## Rules for dev/feature_list.json
 - Never edit an item's id, description or verify steps. Only change `passes`, and only to `true` after every verify step was run and passed in this sitting.
 - Never delete items. If an item is impossible, leave it false and write why in claude-progress.txt.
 
