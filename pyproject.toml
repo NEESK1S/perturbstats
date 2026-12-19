@@ -12,6 +12,7 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Operating System :: OS Independent",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
@@ -24,6 +25,12 @@ dependencies = [
     "numpy>=1.24",
     "pandas>=2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/NEESK1S/perturbstats"
+Repository = "https://github.com/NEESK1S/perturbstats"
+Issues = "https://github.com/NEESK1S/perturbstats/issues"
+Changelog = "https://github.com/NEESK1S/perturbstats/blob/main/CHANGELOG.md"
 
 [project.scripts]
 perturbstats = "perturbstats.cli:main"
