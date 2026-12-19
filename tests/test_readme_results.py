@@ -264,12 +264,14 @@ def test_subsections_exist() -> None:
 
 @pytest.mark.parametrize("comp", COMPARISONS, ids=lambda c: c.folder)
 def test_forest_plot_and_links_point_to_existing_files(comp: Comparison) -> None:
+    # The links carry a GitHub prefix so that they also work on the PyPI project page, which
+    # cannot resolve relative paths. Only the tail is pinned here; the file must still exist.
     sub = _subsection(comp.subsection)
     for name in ("forest.png", "table.csv", "summary.md"):
         path = f"showcase/{comp.folder}/{name}"
         assert (REPO / path).is_file(), path
-        assert f"]({path})" in sub, f"{comp.subsection!r} does not link {path}"
-    assert "![Forest plot" in sub and f"](showcase/{comp.folder}/forest.png)" in sub
+        assert f"{path})" in sub, f"{comp.subsection!r} does not link {path}"
+    assert "![Forest plot" in sub and f"showcase/{comp.folder}/forest.png)" in sub
 
 
 def test_linear_plot_shown_and_mean_plot_collapsed() -> None:

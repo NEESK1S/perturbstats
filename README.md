@@ -32,15 +32,19 @@ Outputs: a table (CSV, one row per metric), a Markdown summary and a forest plot
 
 ## Install
 
-v0.1.0 is not on PyPI yet. Install it from a clone:
+```bash
+pip install perturbstats
+```
+
+It needs Python 3.10 or newer and depends on numpy, pandas and matplotlib.
+
+To work on the library itself, install it from a clone instead:
 
 ```bash
 git clone https://github.com/NEESK1S/perturbstats.git
 cd perturbstats
 pip install -e .
 ```
-
-It needs Python 3.10 or newer and depends on numpy, pandas and matplotlib.
 
 ## Quickstart
 
@@ -95,7 +99,7 @@ You need:
   tables, or a separate CSV file.
 
 The file layout was checked against cell-eval 0.8.2; see
-[docs/cell-eval-schema.md](docs/cell-eval-schema.md). Metrics that are one number for the whole
+[docs/cell-eval-schema.md](https://github.com/NEESK1S/perturbstats/blob/main/docs/cell-eval-schema.md). Metrics that are one number for the whole
 run, or that are not scores (such as counts of significant genes), are listed as not compared.
 
 Cells or perturbations from the same donor are not independent, so with `--group-col donor`
@@ -109,15 +113,15 @@ donors are resampled together.
 - A win "holds up" when the verdict is a win and the gap is also "beyond data noise".
 - A win "within data noise" is repeatable but small; treat it as a small difference.
 - "no clear difference" means chance cannot be ruled out; it is not proof that the models are equal.
-- Definitions and limitations: [docs/methods.md](docs/methods.md).
+- Definitions and limitations: [docs/methods.md](https://github.com/NEESK1S/perturbstats/blob/main/docs/methods.md).
 - How the statistics were checked on simulated data with a known answer:
-  [docs/validation.md](docs/validation.md).
+  [docs/validation.md](https://github.com/NEESK1S/perturbstats/blob/main/docs/validation.md).
 
 ## Showcase results
 
 perturbstats was run on two real datasets: a development set (Norman et al. 2019, with GEARS)
 and a headline set (the Parse cytokine atlas, with CPA). All training ran in the Colab notebooks
-in [notebooks/](notebooks/README.md). Each set's folder under [showcase/](showcase/) holds the
+in [notebooks/](https://github.com/NEESK1S/perturbstats/blob/main/notebooks/README.md). Each set's folder under [showcase/](https://github.com/NEESK1S/perturbstats/blob/main/showcase/) holds the
 score-table zip written by the notebook, a README with the run's facts, and for each comparison
 `table.csv`, `summary.md` and `forest.png`. Model A is always the model (GEARS or CPA) and model
 B the baseline, so a positive gap means the model is better. To make the tables and plots again
@@ -133,22 +137,22 @@ python showcase/run_showcase.py cytokine --zip showcase/cytokine/parse_scores.zi
 GEARS against the mean-response baseline and the linear (additive) baseline on Norman et al.
 2019 (K562, CRISPR activation): 97 held-out perturbations (GEARS's `simulation` split, seed 1),
 GEARS trained for 20 epochs on a Colab T4, 23 metrics compared. Run facts:
-[showcase/norman/README.md](showcase/norman/README.md).
+[showcase/norman/README.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/README.md).
 
-![Forest plot: GEARS minus the linear baseline on 23 cell-eval metrics, Norman et al. 2019](showcase/norman/gears_vs_linear/forest.png)
+![Forest plot: GEARS minus the linear baseline on 23 cell-eval metrics, Norman et al. 2019](https://raw.githubusercontent.com/NEESK1S/perturbstats/main/showcase/norman/gears_vs_linear/forest.png)
 
 <details>
 <summary>GEARS vs the mean-response baseline (forest plot)</summary>
 
-![Forest plot: GEARS minus the mean-response baseline on 23 cell-eval metrics, Norman et al. 2019](showcase/norman/gears_vs_mean/forest.png)
+![Forest plot: GEARS minus the mean-response baseline on 23 cell-eval metrics, Norman et al. 2019](https://raw.githubusercontent.com/NEESK1S/perturbstats/main/showcase/norman/gears_vs_mean/forest.png)
 
 </details>
 
 Tables and summaries: vs the linear baseline
-[table.csv](showcase/norman/gears_vs_linear/table.csv) and
-[summary.md](showcase/norman/gears_vs_linear/summary.md); vs the mean-response baseline
-[table.csv](showcase/norman/gears_vs_mean/table.csv) and
-[summary.md](showcase/norman/gears_vs_mean/summary.md).
+[table.csv](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/gears_vs_linear/table.csv) and
+[summary.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/gears_vs_linear/summary.md); vs the mean-response baseline
+[table.csv](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/gears_vs_mean/table.csv) and
+[summary.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/gears_vs_mean/summary.md).
 
 Against the mean-response baseline, GEARS is better on 9 of 23 metrics, the baseline on 6, and
 there is no clear difference on 8. 3 wins hold up (3 for GEARS, 0 for the baseline): the three
@@ -173,22 +177,22 @@ donors were held out: 4 folds of 3 test donors, so each of the 12 donors was pre
 models fitted without any of its cytokine-treated samples. A row is one test donor and one
 cytokine: 1,044 rows (12 donors and 87 cytokines), each scored on the pseudobulk profiles of 11
 cell types. Resampling is grouped by donor (`--group-col donor`, 12 groups); 23 metrics
-compared. Run facts: [showcase/cytokine/README.md](showcase/cytokine/README.md).
+compared. Run facts: [showcase/cytokine/README.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/README.md).
 
-![Forest plot: CPA minus the linear baseline on 23 cell-eval metrics, Parse cytokine atlas](showcase/cytokine/cpa_vs_linear/forest.png)
+![Forest plot: CPA minus the linear baseline on 23 cell-eval metrics, Parse cytokine atlas](https://raw.githubusercontent.com/NEESK1S/perturbstats/main/showcase/cytokine/cpa_vs_linear/forest.png)
 
 <details>
 <summary>CPA vs the mean-response baseline (forest plot)</summary>
 
-![Forest plot: CPA minus the mean-response baseline on 23 cell-eval metrics, Parse cytokine atlas](showcase/cytokine/cpa_vs_mean/forest.png)
+![Forest plot: CPA minus the mean-response baseline on 23 cell-eval metrics, Parse cytokine atlas](https://raw.githubusercontent.com/NEESK1S/perturbstats/main/showcase/cytokine/cpa_vs_mean/forest.png)
 
 </details>
 
 Tables and summaries: vs the linear baseline
-[table.csv](showcase/cytokine/cpa_vs_linear/table.csv) and
-[summary.md](showcase/cytokine/cpa_vs_linear/summary.md); vs the mean-response baseline
-[table.csv](showcase/cytokine/cpa_vs_mean/table.csv) and
-[summary.md](showcase/cytokine/cpa_vs_mean/summary.md).
+[table.csv](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_linear/table.csv) and
+[summary.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_linear/summary.md); vs the mean-response baseline
+[table.csv](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_mean/table.csv) and
+[summary.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_mean/summary.md).
 
 Against the linear baseline, CPA is better on 0 of 23 metrics, the baseline on 23, and there is
 no clear difference on 0. 9 wins hold up (0 for CPA, 9 for the baseline): `de_direction_match`,
@@ -223,13 +227,13 @@ baseline): CPA's `discrimination_score_cosine`, by a small gap of +0.0108 (95% r
   that cell type is subtracted and a common per-donor base added back, and a model's prediction
   is that base plus its predicted response (for CPA, the donor's own PBS wells passed through
   CPA with the cytokine's label, minus the same control mean), with values below 0 set to 0.
-  Details: [notebooks/README.md](notebooks/README.md).
+  Details: [notebooks/README.md](https://github.com/NEESK1S/perturbstats/blob/main/notebooks/README.md).
 - With 12 donors as groups there are 4,096 sign patterns, so the smallest possible two-sided
   p-value is about 0.0005.
 - To fit the free Colab memory, GEARS built its cell graphs when needed, each perturbed cell
   paired with a control cell drawn as GEARS draws it; only that random draw differs from GEARS's
   own run, and no training cells or batches were left out
-  ([showcase/norman/README.md](showcase/norman/README.md)).
+  ([showcase/norman/README.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/norman/README.md)).
 - The noise comparison rests on cell-eval's real-versus-real ceiling. For the cytokine set
   perturbstats warns that 5 metrics (`de_direction_match`, `de_spearman_lfc_sig`,
   `de_sig_genes_recall`, `pr_auc`, `roc_auc`) have a ceiling for only some rows (511 of 1,044).
@@ -282,7 +286,7 @@ https://github.com/NEESK1S/perturbstats
 
 ## Status
 
-v0.1.0 is prepared (see [CHANGELOG.md](CHANGELOG.md)) but not yet published on PyPI. Showcase
+v0.1.0 is the first release; [CHANGELOG.md](https://github.com/NEESK1S/perturbstats/blob/main/CHANGELOG.md) says what it holds. Showcase
 results on Norman et al. 2019 and on the Parse cytokine atlas are under
 [Showcase results](#showcase-results).
 
