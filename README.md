@@ -3,15 +3,29 @@
 [![CI](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml/badge.svg)](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml)
 
 <!-- --8<-- [start:intro] -->
-**What it is.** perturbstats is a small Python library and command-line tool. It reads the score
-tables that cell-eval writes for two models and tells you whether model A really beats model B,
-metric by metric.
+**What it is.** perturbstats is a small Python library and command-line tool for people who
+build models that predict how cells respond to a treatment, such as a drug, a CRISPR edit or a
+cytokine. Give it the scores two of those models got on the same experiment and it tells you
+whether the better-looking model is really better, or only ahead by an amount that could be
+chance.
 
-**Why.** Models that predict how cells respond to a perturbation are ranked by average cell-eval
-scores. Those rankings rarely say how sure we can be. A model can "win" by 0.01, and the gap can
-be smaller than the difference between two halves of the same real experiment. perturbstats
-answers one question: **does model A really beat model B on this dataset, and is the gap bigger
-than the noise in the data itself?**
+**The problem.** These models are compared by a table of average scores, and the higher average
+is called the winner. That table never says how sure you can be. A model can lead by 0.01 and
+lose that lead if the same test had used a different set of treatments. The lead can also be
+smaller than the disagreement between two halves of the same real experiment, which no model can
+be expected to beat. perturbstats answers one question: **does model A really beat model B on
+this dataset, and is the gap bigger than the noise in the data itself?**
+
+**What you need.** The `results.csv` files that cell-eval, Arc Institute's scoring tool for these
+models, writes for each model, scored against the same real data. perturbstats reads them
+directly, so there is nothing to reformat.
+
+**What you get.** For each metric: the gap between the two models, a range showing how far that
+gap could be off, a verdict of "A better", "B better" or "no clear difference" that allows for
+the many metrics being compared at once, and a flag for whether the gap is bigger than the noise
+in the data itself.
+
+**Not for.** Ranking a leaderboard, tuning a model, or explaining why one model wins.
 <!-- --8<-- [end:intro] -->
 
 <!-- --8<-- [start:overview] -->
