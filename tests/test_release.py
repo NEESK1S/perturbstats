@@ -69,6 +69,18 @@ def test_sdist_holds_only_package_files() -> None:
             assert forbidden not in path, (path, forbidden)
 
 
+def test_citation_file_matches_the_release() -> None:
+    lines = (ROOT / "CITATION.cff").read_text(encoding="utf-8").splitlines()
+    for required in (
+        "cff-version: 1.2.0",
+        "title: perturbstats",
+        f"version: {RELEASE_VERSION}",
+        "license: MIT",
+        'repository-code: "https://github.com/NEESK1S/perturbstats"',
+    ):
+        assert required in lines, required
+
+
 def test_wheel_rule_unchanged() -> None:
     wheel = _pyproject()["tool"]["hatch"]["build"]["targets"]["wheel"]
     assert wheel["packages"] == ["src/perturbstats"]

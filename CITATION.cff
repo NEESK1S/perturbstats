@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use perturbstats in work you publish, please cite it as below, and cite cell-eval and the datasets as the README's Citing section asks."
+title: perturbstats
+abstract: "Paired comparison of cell perturbation-response models on cell-eval scores: the mean gap between two models, a bootstrap range, verdicts adjusted across metrics, and a comparison of the gap with the noise in the real data."
+type: software
+authors:
+  - family-names: Lee
+    given-names: Po-Kuan
+version: 0.1.0
+date-released: "2026-12-18"
+license: MIT
+repository-code: "https://github.com/NEESK1S/perturbstats"
+url: "https://github.com/NEESK1S/perturbstats"
+keywords:
+  - single-cell
+  - perturbation
+  - benchmarking
+  - statistics
+  - bioinformatics
