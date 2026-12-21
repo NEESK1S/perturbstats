@@ -73,6 +73,27 @@ def test_grouped_range_is_calibrated_and_ungrouped_is_not() -> None:
     assert plain_cov < 0.75, f"ungrouped coverage {plain_cov:.3f}"
 
 
+def test_grouped_coverage_falls_with_fewer_groups() -> None:
+    # The grouped range is a percentile bootstrap over groups, so with few groups it sees
+    # little of the between-group spread and comes out too narrow. 200 datasets per group
+    # count: G groups x 10 rows, group sd 1, row sd 1, true mean 0. The figures are quoted in
+    # docs/validation.md, because a showcase with 12 donors sits in the low part of this curve.
+    n_data = 200
+    coverage: dict[int, float] = {}
+    for n_groups in (6, 12, 24, 48):
+        hits = 0
+        for data_seed in range(n_data):
+            values, labels = _correlated_data(n_groups, 10, 1.0, 1.0, 2000 + data_seed)
+            res = bootstrap_mean(values, n_boot=500, seed=data_seed, groups=labels)
+            hits += bool(res.low[0] <= 0.0 <= res.high[0])
+        coverage[n_groups] = hits / n_data
+    assert 0.82 <= coverage[6] <= 0.93, f"6 groups: {coverage[6]:.3f}"
+    assert 0.85 <= coverage[12] <= 0.95, f"12 groups: {coverage[12]:.3f}"
+    assert 0.89 <= coverage[24] <= 0.98, f"24 groups: {coverage[24]:.3f}"
+    assert 0.89 <= coverage[48] <= 0.98, f"48 groups: {coverage[48]:.3f}"
+    assert coverage[6] < coverage[48], f"coverage did not rise with the groups: {coverage}"
+
+
 # ---------------------------------------------------------------------------
 # Hand-computable cases
 # ---------------------------------------------------------------------------

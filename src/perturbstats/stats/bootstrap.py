@@ -312,9 +312,12 @@ def bootstrap_mean(
     the rows of the resample, so larger groups weigh more, as in the plain mean. With
     groups, a column needs non-missing values in at least two groups for a range; otherwise
     ``low`` and ``high`` are NaN (one donor cannot show donor-to-donor variation).
-    ``n_groups`` reports that count per column. With few groups (fewer than about 10) the
-    percentile range is only approximate and tends to be too narrow, because the bootstrap
-    sees little of the between-group spread.
+    ``n_groups`` reports that count per column. With few groups the percentile range is only
+    approximate and tends to be too narrow, because the bootstrap sees little of the
+    between-group spread, and the shortfall is still there at a dozen groups: in the
+    simulation of ``docs/validation.md`` its coverage is 88% at 6 groups and 91% at 12, against
+    94% at 48. Read a range from few groups as a guide to the size of the gap rather than as an
+    exact 95% statement.
     """
     data = _validated_values(values)
     if n_boot < 1:
