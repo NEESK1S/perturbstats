@@ -208,7 +208,9 @@ Tables and summaries: vs the linear baseline
 [table.csv](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_mean/table.csv) and
 [summary.md](https://github.com/NEESK1S/perturbstats/blob/main/showcase/cytokine/cpa_vs_mean/summary.md).
 
-Against the linear baseline, CPA is better on 0 of 23 metrics, the baseline on 23, and there is
+The additive linear baseline is strong on this set, and CPA ran untuned at package defaults, so
+what follows measures that comparison and not CPA's ceiling. Against the linear baseline, CPA is
+better on 0 of 23 metrics, the baseline on 23, and there is
 no clear difference on 0. 9 wins hold up (0 for CPA, 9 for the baseline): `de_direction_match`,
 `de_spearman_lfc_sig`, `roc_auc`, `pearson_delta`, `mse`, `mse_delta` and the three
 discrimination scores (`discrimination_score_l1`, `discrimination_score_l2`,
@@ -244,6 +246,11 @@ baseline): CPA's `discrimination_score_cosine`, by a small gap of +0.0108 (95% r
   Details: [notebooks/README.md](https://github.com/NEESK1S/perturbstats/blob/main/notebooks/README.md).
 - With 12 donors as groups there are 4,096 sign patterns, so the smallest possible two-sided
   p-value is about 0.0005.
+- With few donor groups the grouped 95% range is approximate and tends to be a little narrow,
+  because the bootstrap sees little of the donor-to-donor spread. In simulation its coverage
+  climbs with the number of groups and still falls short of 95% at a dozen, the cytokine set's
+  own count; the measured figures are in
+  [docs/validation.md](https://github.com/NEESK1S/perturbstats/blob/main/docs/validation.md).
 - To fit the free Colab memory, GEARS built its cell graphs when needed, each perturbed cell
   paired with a control cell drawn as GEARS draws it; only that random draw differs from GEARS's
   own run, and no training cells or batches were left out
