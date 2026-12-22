@@ -4,10 +4,9 @@ All notable changes to perturbstats are listed here. The layout follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-18
+## [0.1.0] - 2026-12-22
 
-First release. It is prepared but not yet published on PyPI; install it from a clone (see
-README.md, "Install").
+First public release.
 
 ### Added
 
