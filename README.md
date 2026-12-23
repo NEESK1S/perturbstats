@@ -1,6 +1,8 @@
 # perturbstats
 
 [![CI](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml/badge.svg)](https://github.com/NEESK1S/perturbstats/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/perturbstats.svg)](https://pypi.org/project/perturbstats/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25548393.svg)](https://doi.org/10.5281/zenodo.25548393)
 
 <!-- --8<-- [start:intro] -->
 **What it is.** perturbstats is a small Python library and command-line tool for people who
@@ -274,7 +276,13 @@ baseline): CPA's `discrimination_score_cosine`, by a small gap of +0.0108 (95% r
 
 ## Citing
 
-If you use perturbstats, please also cite the tools and data it builds on.
+**perturbstats itself.** Lee P-K. *perturbstats*. Zenodo (2026).
+https://doi.org/10.5281/zenodo.25548393 . That DOI always resolves to the newest version;
+version 0.1.0 alone is https://doi.org/10.5281/zenodo.25548394 . `CITATION.cff` in the
+repository holds the same details in machine-readable form, and GitHub's "Cite this
+repository" button reads it.
+
+Please also cite the tools and data it builds on.
 
 **cell-eval.** Its README asks users to cite the State paper:
 Adduri AK, Gautam D, Bevilacqua B, et al. "Predicting cellular responses to perturbation across

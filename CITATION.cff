@@ -8,6 +8,12 @@ authors:
     given-names: Po-Kuan
 version: 0.1.0
 date-released: "2026-12-22"
+# Concept DOI: always resolves to the newest version.
+doi: 10.5281/zenodo.25548393
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25548394
+    description: DOI of version 0.1.0
 license: MIT
 repository-code: "https://github.com/NEESK1S/perturbstats"
 url: "https://github.com/NEESK1S/perturbstats"
