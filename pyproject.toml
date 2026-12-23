@@ -28,6 +28,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/NEESK1S/perturbstats"
+Documentation = "https://neesk1s.github.io/perturbstats/"
 Repository = "https://github.com/NEESK1S/perturbstats"
 Issues = "https://github.com/NEESK1S/perturbstats/issues"
 Changelog = "https://github.com/NEESK1S/perturbstats/blob/main/CHANGELOG.md"

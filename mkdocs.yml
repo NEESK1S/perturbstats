@@ -1,6 +1,7 @@
 # Documentation site. Build: uv run mkdocs build --strict   Preview: uv run mkdocs serve
 # Run from the repository root (the home page includes sections of README.md by path).
 site_name: perturbstats
+site_url: https://neesk1s.github.io/perturbstats/
 site_description: >-
   Does model A really beat model B on cell-eval scores? Paired comparisons with 95% ranges,
   multiple-testing-adjusted verdicts and a comparison to the noise in the real data.
