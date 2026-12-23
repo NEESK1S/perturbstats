@@ -32,12 +32,11 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --all-extras --locked
-      # enablement: true turns GitHub Pages on the first time this runs, so the repository
-      # setting does not have to be changed by hand.
+      # Pages is enabled in the repository settings with "GitHub Actions" as the source.
+      # This step reads that configuration; it cannot switch Pages on itself, because the
+      # workflow token may not create a Pages site.
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - name: Build the site
         run: uv run mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
